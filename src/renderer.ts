@@ -1,0 +1,110 @@
+import { CLAYS, GLAZES } from './clays';
+import { RINGS, type Pot } from './pot';
+import fragment from './pot.frag.glsl?raw';
+
+const VERTEX = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4. - 1., 0, 1); }`;
+
+type Point = readonly [number, number, number];
+export const EYE: Point = [0, 2.35, 6.1];
+export const LOOK: Point = [0, 0.86, 0];
+export const LENS = 2.55;
+
+/** A pot on the shelf is drawn in this shape, and all to one scale, so that small pots look small. */
+export const PORTRAIT = { width: 150, height: 150 };
+
+export interface Mood {
+  turn: number;
+  fired: number;
+  heat: number;
+  ringing: number;
+  time: number;
+  shift: number;
+}
+const STILL: Mood = { turn: 0.6, fired: 1, heat: 0, ringing: 0, time: 0, shift: 0 };
+
+export class Renderer {
+  private readonly gl: WebGL2RenderingContext;
+  private readonly program: WebGLProgram;
+  private readonly places = new Map<string, WebGLUniformLocation | null>();
+  private readonly canvas: HTMLCanvasElement;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas;
+    const gl = canvas.getContext('webgl2', { antialias: false, alpha: false });
+    if (!gl) throw new Error('WebGL 2 is not available');
+    this.gl = gl;
+    this.program = gl.createProgram();
+    for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
+      const shader = gl.createShader(kind)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(shader) ?? 'shader');
+      gl.attachShader(this.program, shader);
+    }
+    gl.linkProgram(this.program);
+    gl.useProgram(this.program);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, gl.NEAREST);
+  }
+
+  private set(name: string, ...v: number[]) {
+    const { gl } = this;
+    if (!this.places.has(name)) this.places.set(name, gl.getUniformLocation(this.program, name));
+    const at = this.places.get(name)!;
+    if (v.length === 1) gl.uniform1f(at, v[0]);
+    else if (v.length === 2) gl.uniform2f(at, v[0], v[1]);
+    else gl.uniform3f(at, v[0], v[1], v[2]);
+  }
+
+  private paint(pot: Pot, mood: Mood, width: number, height: number, portrait: boolean) {
+    const { gl } = this;
+    const clay = CLAYS[pot.clay];
+    const glaze = GLAZES[pot.glaze];
+    gl.viewport(0, 0, width, height);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, RINGS, 1, 0, gl.RED, gl.FLOAT, new Float32Array(pot.widths));
+    this.set('size', width, height);
+    this.set('height', pot.height);
+    this.set('seed', pot.seed);
+    this.set('glazed', pot.glaze ? 1 : 0);
+    this.set('wetClay', ...clay.wet);
+    this.set('firedClay', ...clay.fired);
+    this.set('glaze', ...glaze.colour);
+    this.set('thin', ...glaze.thin);
+    this.set('portrait', portrait ? 1 : 0);
+    this.set('eye', ...(portrait ? [0, 3.1, 9] : EYE));
+    this.set('look', ...(portrait ? [0, 1.02, 0] : LOOK));
+    this.set('lens', portrait ? 7.1 : LENS);
+    for (const [name, v] of Object.entries(mood)) this.set(name, v);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  draw(pot: Pot, mood: Mood) {
+    this.paint(pot, mood, this.canvas.width, this.canvas.height, false);
+  }
+
+  /** A small picture of a fired pot with nothing behind it. */
+  portrait(pot: Pot): HTMLCanvasElement {
+    const { gl } = this;
+    const [w, h] = [PORTRAIT.width * 2, PORTRAIT.height * 2];
+    const frame = gl.createFramebuffer();
+    const store = gl.createRenderbuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, store);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, store);
+    this.paint(pot, STILL, w, h, true);
+    const image = new ImageData(w, h);
+    const rows = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rows);
+    for (let y = 0; y < h; y++) image.data.set(rows.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(frame);
+    gl.deleteRenderbuffer(store);
+    const picture = document.createElement('canvas');
+    picture.width = w;
+    picture.height = h;
+    picture.getContext('2d')!.putImageData(image, 0, 0);
+    return picture;
+  }
+}

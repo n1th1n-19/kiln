@@ -1,0 +1,28 @@
+{
+  "name": "kiln",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Throw a pot on a spinning wheel, fire it, and ring it",
+  "license": "MIT",
+  "homepage": "https://kiln.daystack.space",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/n1th1n-19/kiln.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check": "tsc",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "test": "bash test/run.sh"
+  },
+  "devDependencies": {
+    "@fontsource/alegreya-sans": "^6.0.0",
+    "@fontsource/caprasimo": "^6.0.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

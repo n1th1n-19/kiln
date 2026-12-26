@@ -1,0 +1,6 @@
+Kiln uses these fonts, under the SIL Open Font License 1.1 (https://openfontlicense.org):
+
+Caprasimo, Copyright 2022 The Caprasimo Project Authors
+Alegreya Sans, Copyright 2013 The Alegreya Sans Project Authors
+
+The recordings are in the public domain (CC0). Their makers are listed in src/recordings/LICENSE.md.
