@@ -1,4 +1,5 @@
 import { CLAYS, GLAZES } from './clays';
+import { GIFTS } from './gifts';
 import { noteOf, readPot, type Pot } from './pot';
 import type { Renderer } from './renderer';
 import type { Sound } from './sound';
@@ -7,8 +8,13 @@ const KEY = 'kiln-shelf';
 export const ROOM = 24;
 const NAMES = ['C', 'C sharp', 'D', 'E flat', 'E', 'F', 'F sharp', 'G', 'A flat', 'A', 'B flat', 'B'];
 
-export const describe = (pot: Pot) =>
-  `${CLAYS[pot.clay].name}, ${pot.glaze ? GLAZES[pot.glaze].name.toLowerCase() : 'no glaze'}. Rings ${NAMES[noteOf(pot) % 12]}`;
+/** For example: Porcelain, honey over cobalt, with crystals. Rings G */
+export function describe(pot: Pot): string {
+  const glazes = pot.coats.filter((c) => c.glaze).map((c) => GLAZES[c.glaze].name.toLowerCase());
+  const parts = [CLAYS[pot.clay].name, glazes.reverse().join(' over ') || 'no glaze'];
+  if (pot.gift) parts.push(`with ${GIFTS[pot.gift - 1].name}`);
+  return `${parts.join(', ')}. Rings ${NAMES[noteOf(pot) % 12]}`;
+}
 
 /** The pots you have fired. They stand on a plank and ring when touched. */
 export class Shelf {

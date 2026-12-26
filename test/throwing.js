@@ -26,9 +26,10 @@
   check('a finger presses the clay in', Math.max(...clay().widths.map((w, i) => wide[i] - w)) > 0.05, Math.max(...clay().widths.map((w, i) => wide[i] - w)));
 
   $('[aria-label="Porcelain"]').click(); $('[aria-label="Honey"]').click();
-  check('clay and glaze are kept', clay().clay === 2 && clay().glaze === 4);
+  check('clay and glaze are kept', clay().clay === 2 && clay().coats[0].glaze === 4);
+  Math.random = () => 0.5; // no surprises
   $('#fire').click();
-  check('nothing can change during the fire', $('#clay-set').disabled && $('#glaze-set').disabled && $('#fire').disabled);
+  check('nothing can change during the fire', $('#panels').disabled && $('#fire').disabled);
   check('the fire ends', await until(() => document.body.dataset.state === 'fired', 24000));
   check('the pot goes on the shelf', document.querySelectorAll('.stand').length === 1);
   check('it is described', /^Porcelain, honey\. Rings /.test($('.stand').getAttribute('aria-label')), $('.stand')?.getAttribute('aria-label'));
@@ -44,6 +45,6 @@
   $('#undo').click();
   check('and go back', JSON.parse(localStorage.getItem('kiln-shelf')).length === 1 && $('#undo').hidden);
   $('#fresh').click();
-  check('new clay is a plain lump', document.body.dataset.state === 'wet' && clay().height === 0.8 && !$('#fire').hidden);
+  check('new clay is a plain lump', document.body.dataset.state === 'wet' && clay().height === 0.8 && !$('#making').hidden);
   return out.join('\n');
 })()

@@ -1,4 +1,6 @@
+import { POINTS, UP } from './carving';
 import { CLAYS, GLAZES } from './clays';
+import { GIFTS } from './gifts';
 import { clamp, ease } from './math';
 
 /** How many widths are kept from foot to lip. */
@@ -8,12 +10,30 @@ export const TALL = 2.15;
 const NARROW = 0.17;
 const WIDE = 1.2;
 
+export interface Stroke {
+  /** How many times it goes round the pot. */
+  repeat: number;
+  /** Pairs of numbers, see carving.ts. */
+  at: number[];
+}
+
+/** One dip in a glaze. It covers the pot from `edge` up, 0 being the foot and 1 the lip. */
+export interface Coat {
+  glaze: number;
+  edge: number;
+}
+export const EDGES = [0.33, 0.6, 0.82];
+
 export interface Pot {
   /** Half the width at each ring, foot first. */
   widths: number[];
   height: number;
   clay: number;
-  glaze: number;
+  /** Three, and a later one lies over an earlier one. */
+  coats: Coat[];
+  marks: Stroke[];
+  /** What the fire did that nobody chose. See gifts.ts. */
+  gift: number;
   /** Decides where the glaze runs. */
   seed: number;
 }
@@ -21,7 +41,9 @@ export interface Pot {
 const ring = (i: number) => i / (RINGS - 1);
 
 /** A fresh lump, or the vase that visitors first see. */
-export function lump(clay = 0, glaze = 2, vase = false): Pot {
+const coatsFrom = (...glazes: number[]): Coat[] => EDGES.map((edge, i) => ({ glaze: glazes[i] ?? 0, edge }));
+
+export function lump(clay = 0, coats = coatsFrom(2), vase = false): Pot {
   const { sin, PI } = Math;
   const shape = (y: number) =>
     vase ? 0.5 + 0.34 * sin(y * PI * 1.05 + 0.15) - 0.2 * ease(0.55, 0.92, y) + 0.1 * ease(0.9, 1, y) : 0.74 - 0.1 * y * y;
@@ -29,7 +51,9 @@ export function lump(clay = 0, glaze = 2, vase = false): Pot {
     widths: Array.from({ length: RINGS }, (_, i) => shape(ring(i))),
     height: vase ? 1.65 : 0.8,
     clay,
-    glaze,
+    coats: coats.map((c) => ({ ...c })),
+    marks: [],
+    gift: 0,
     seed: Math.random() * 40,
   };
 }
@@ -62,15 +86,30 @@ export function noteOf({ widths, height }: Pot): number {
   return NOTES[clamp(Math.round(10 - 3 * Math.log2(room / 0.22)), 0, NOTES.length - 1)];
 }
 
-export const copy = (pot: Pot): Pot => ({ ...pot, widths: pot.widths.map((r) => Math.round(r * 1000) / 1000) });
+const round = (v: number) => Math.round(v * 1000) / 1000;
+export const copy = (pot: Pot): Pot => ({
+  ...pot,
+  widths: pot.widths.map(round),
+  coats: pot.coats.map((c) => ({ glaze: c.glaze, edge: round(c.edge) })),
+  marks: pot.marks.map(({ repeat, at }) => ({ repeat, at: [...at] })),
+});
 
 /** Read a pot that was saved earlier, or nothing if it is damaged. */
 export function readPot(from: unknown): Pot | undefined {
   if (typeof from !== 'object' || from === null) return;
-  const { widths, height, clay, glaze, seed } = from as Partial<Record<keyof Pot, unknown>>;
+  const { widths, height, clay, coats, marks = [], gift = 0, seed, glaze } = from as Partial<Record<keyof Pot | 'glaze', unknown>>;
   const within = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && v >= lo && v <= hi;
   const place = (v: unknown, list: readonly unknown[]): v is number => within(v, 0, list.length - 1) && Number.isInteger(v);
   if (!Array.isArray(widths) || widths.length !== RINGS || !widths.every((r) => within(r, 0.1, 1.3))) return;
-  if (!within(height, 0.4, 2.2) || !place(clay, CLAYS) || !place(glaze, GLAZES) || !within(seed, 0, 40)) return;
-  return { widths, height, clay, glaze, seed };
+  if (!within(height, 0.4, 2.2) || !place(clay, CLAYS) || !within(seed, 0, 40)) return;
+  // The first pots had one glaze and nothing else.
+  const dips: unknown = coats ?? (place(glaze, GLAZES) ? coatsFrom(glaze) : undefined);
+  const isCoat = (c: Partial<Coat> | null): c is Coat => !!c && place(c.glaze, GLAZES) && within(c.edge, 0, 1);
+  if (!Array.isArray(dips) || dips.length !== EDGES.length || !dips.every(isCoat)) return;
+  const isStroke = (s: Partial<Stroke> | null): s is Stroke =>
+    !!s && within(s.repeat, 1, 24) && Number.isInteger(s.repeat) && Array.isArray(s.at) && s.at.length >= 2 && s.at.length % 2 === 0 &&
+    s.at.every((v, i) => Number.isInteger(v) && (i % 2 ? within(v, 0, UP) : within(v, -1e6, 1e6)));
+  if (!Array.isArray(marks) || !marks.every(isStroke) || marks.reduce((n, s) => n + s.at.length, 0) > POINTS * 2) return;
+  if (!within(gift, 0, GIFTS.length) || !Number.isInteger(gift)) return;
+  return { widths, height, clay, coats: dips, marks, gift, seed };
 }

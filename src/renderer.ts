@@ -1,3 +1,4 @@
+import { sheetOf, type Sheet } from './carving';
 import { CLAYS, GLAZES } from './clays';
 import { RINGS, type Pot } from './pot';
 import fragment from './pot.frag.glsl?raw';
@@ -28,6 +29,8 @@ export class Renderer {
   private readonly program: WebGLProgram;
   private readonly places = new Map<string, WebGLUniformLocation | null>();
   private readonly canvas: HTMLCanvasElement;
+  /** What the marks texture holds now. */
+  private cut?: { sheet: Sheet; version: number };
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -44,14 +47,23 @@ export class Renderer {
     }
     gl.linkProgram(this.program);
     gl.useProgram(this.program);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, gl.NEAREST);
+    for (const [unit, name, filter] of [[1, 'marks', gl.LINEAR], [0, 'widths', gl.NEAREST]] as const) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      for (const side of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, side, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.uniform1i(this.place(name), unit);
+    }
+  }
+
+  private place(name: string) {
+    if (!this.places.has(name)) this.places.set(name, this.gl.getUniformLocation(this.program, name));
+    return this.places.get(name)!;
   }
 
   private set(name: string, ...v: number[]) {
     const { gl } = this;
-    if (!this.places.has(name)) this.places.set(name, gl.getUniformLocation(this.program, name));
-    const at = this.places.get(name)!;
+    const at = this.place(name);
     if (v.length === 1) gl.uniform1f(at, v[0]);
     else if (v.length === 2) gl.uniform2f(at, v[0], v[1]);
     else gl.uniform3f(at, v[0], v[1], v[2]);
@@ -60,17 +72,29 @@ export class Renderer {
   private paint(pot: Pot, mood: Mood, width: number, height: number, portrait: boolean) {
     const { gl } = this;
     const clay = CLAYS[pot.clay];
-    const glaze = GLAZES[pot.glaze];
+    if (pot.marks.length) {
+      const sheet = sheetOf(pot);
+      if (this.cut?.sheet !== sheet || this.cut.version !== sheet.version) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, sheet.canvas);
+        gl.activeTexture(gl.TEXTURE0);
+        this.cut = { sheet, version: sheet.version };
+      }
+    }
     gl.viewport(0, 0, width, height);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, RINGS, 1, 0, gl.RED, gl.FLOAT, new Float32Array(pot.widths));
     this.set('size', width, height);
     this.set('height', pot.height);
     this.set('seed', pot.seed);
-    this.set('glazed', pot.glaze ? 1 : 0);
+    this.set('carved', pot.marks.length ? 1 : 0);
+    this.set('gift', pot.gift);
+    pot.coats.forEach(({ glaze, edge }, i) => {
+      this.set(`coat[${i}]`, glaze ? 1 : 0, edge);
+      this.set(`glaze[${i}]`, ...GLAZES[glaze].colour);
+      this.set(`thin[${i}]`, ...GLAZES[glaze].thin);
+    });
     this.set('wetClay', ...clay.wet);
     this.set('firedClay', ...clay.fired);
-    this.set('glaze', ...glaze.colour);
-    this.set('thin', ...glaze.thin);
     this.set('portrait', portrait ? 1 : 0);
     this.set('eye', ...(portrait ? [0, 3.1, 9] : EYE));
     this.set('look', ...(portrait ? [0, 1.02, 0] : LOOK));

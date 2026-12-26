@@ -17,7 +17,7 @@
 
 @layer components {
   .action {
-    @apply min-h-11 cursor-pointer whitespace-nowrap border-[1.5px] border-slip/45 px-4 font-bold hover:border-slip focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-slip;
+    @apply shrink-0 min-h-11 cursor-pointer whitespace-nowrap border-[1.5px] border-slip/45 px-4 font-bold hover:border-slip disabled:cursor-default disabled:opacity-45 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-slip;
   }
   .main {
     @apply border-slip bg-slip text-iron hover:bg-white disabled:cursor-default disabled:opacity-60;
@@ -25,6 +25,16 @@
   .swatch {
     @apply relative size-11 shrink-0 cursor-pointer rounded-full border-4 border-iron outline-[1.5px] outline-slip/45 hover:outline-slip has-checked:outline-3 has-checked:outline-slip has-focus-visible:outline-4 has-focus-visible:outline-ember;
     background: var(--colour);
+  }
+  .panel {
+    @apply flex max-w-full items-center gap-x-4 overflow-x-auto py-1 max-sm:-mx-4 max-sm:max-w-screen max-sm:px-4;
+    scrollbar-width: none;
+  }
+  .tab {
+    @apply min-h-11 cursor-pointer border-b-[3px] border-transparent px-4 font-bold text-slip/75 hover:text-slip focus-visible:outline-3 focus-visible:-outline-offset-3 focus-visible:outline-slip aria-selected:border-ember aria-selected:text-slip max-sm:flex-1;
+  }
+  .pick {
+    @apply flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border-[1.5px] border-slip/45 px-3 font-bold not-first:-ml-[1.5px] hover:bg-slip/10 has-checked:bg-slip has-checked:text-iron has-focus-visible:z-1 has-focus-visible:outline-3 has-focus-visible:outline-offset-1 has-focus-visible:outline-ember;
   }
   .none {
     background: linear-gradient(135deg, transparent 47%, var(--color-slip) 47% 53%, transparent 53%);

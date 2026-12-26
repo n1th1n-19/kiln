@@ -1,9 +1,12 @@
 #version 300 es
 precision highp float;
 uniform vec2 size;
-uniform sampler2D widths;
-uniform float height, turn, fired, heat, glazed, ringing, time, seed, shift, portrait;
-uniform vec3 wetClay, firedClay, glaze, thin, eye, look;
+uniform sampler2D widths, marks;
+uniform float height, turn, fired, heat, carved, gift, ringing, time, seed, shift, portrait;
+uniform vec3 wetClay, firedClay, eye, look;
+// Three coats of glaze, a later one over an earlier one. x: is there one, y: where it stops.
+uniform vec2 coat[3];
+uniform vec3 glaze[3], thin[3];
 uniform float lens;
 out vec4 colour;
 
@@ -22,6 +25,24 @@ float fbm(vec2 p) {
 }
 // Noise around the pot that joins up behind it.
 float around(float a, float y, float n) { return noise(vec2(cos(a), sin(a)) * n + vec2(y, y * .7 + seed)); }
+
+vec3 hash3(vec3 p) {
+  p = fract(p * vec3(.1031, .1030, .0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+// Scattered points: how far the nearest is (x) and the next (y), and the way to the nearest.
+vec2 scatter(vec3 p, out vec3 way, out vec3 id) {
+  vec3 i = floor(p), f = fract(p);
+  vec2 d = vec2(9);
+  for (int k = 0; k < 27; k++) {
+    vec3 c = vec3(k % 3, (k / 3) % 3, k / 9) - 1., h = hash3(i + c), v = c + h - f;
+    float l = dot(v, v);
+    if (l < d.x) { d = vec2(l, d.x); way = v; id = h; } else if (l < d.y) d.y = l;
+  }
+  return sqrt(d);
+}
+float mark(float a, float y) { return textureLod(marks, vec2(a / 6.2831853, y), 0.).r; }
 
 float widthAt(float y) {
   float k = clamp(y / height, 0., 1.) * LAST;
@@ -95,28 +116,95 @@ vec3 wheelColour(vec3 p, vec3 n, vec3 rd, vec3 L, float a, float sun, float shad
   return c * (.22 + 1.1 * max(0., dot(n, L)) * sun) * shade + studio(reflect(rd, n)) * (.10 + .3 * edge) * shade;
 }
 
+// What the fire sometimes does to a glaze. See gifts.ts for the numbers.
+vec3 surprise(vec3 g, vec3 light, vec3 q, float a, float y, inout float gloss) {
+  vec3 way, id;
+  if (gift < 1.5) { // crackle
+    vec2 big = scatter(q * 5.5 + noise(q.xy * 6.) * .5, way, id), small = scatter(q * 12., way, id);
+    float line = max(smoothstep(.05, .015, big.y - big.x), smoothstep(.06, .02, small.y - small.x) * .5);
+    return mix(mix(g, light, .25), vec3(.05, .028, .018), line * .85);
+  }
+  if (gift < 2.5) { // oil spots
+    float d = scatter(q * 9., way, id).x, size = .2 + .2 * id.x, spot = smoothstep(size, size * .8, d);
+    gloss += spot * .5;
+    return mix(g * .55, vec3(.42, .46, .5) * (.7 + .5 * smoothstep(size, 0., d)), spot);
+  }
+  if (gift < 3.5) { // hare's fur
+    float fur = around(a, y * 1.1, 30.) * .6 + around(a, y * 2.3 + 4., 60.) * .4;
+    return mix(g * .7, light * 1.15, smoothstep(.42, .72, fur) * smoothstep(.05, .7, y));
+  }
+  if (gift < 4.5) { // crystals, each a fan of needles
+    float d = scatter(q * 2.7, way, id).x, size = .28 + .3 * id.y;
+    vec3 round = vec3(-sin(a), 0, cos(a));
+    float t = atan(way.y, dot(way, round)), needles = .55 + .45 * sin(t * 34. + id.z * 20. + 5. * noise(vec2(t * 5., d * 9.)));
+    float body = smoothstep(size, size * .93, d), rim = smoothstep(size * .8, size * .95, d) * body;
+    gloss += body * .15;
+    vec3 tint = mix(g * 1.7 + .10, light, .3);
+    return mix(g * .85, tint * (.5 + .75 * needles) * (1.15 - .5 * d / size) + rim * .10, body * .85);
+  }
+  // flambe
+  float flush = fbm(q.xy * 2.1 + q.z * 1.7), streak = around(a, y * 1.6, 14.);
+  g = mix(g, vec3(.42, .012, .05), smoothstep(.38, .62, flush + (streak - .5) * .35));
+  return mix(g, vec3(.24, .13, .46), smoothstep(.55, .75, around(a, y * 2.4 + 8., 9.) * .7 + flush * .4) * .8);
+}
+
 vec3 potColour(vec3 p, vec3 n, vec3 rd, vec3 L, float a, float sun, float shade) {
   float inside = step(length(p.xz), widthAt(p.y) - .045), y = p.y / height;
   // The marks that fingers leave, climbing in a spiral.
   float groove = sin(p.y * 62. + a), rough = around(a, p.y * 60., 3.);
-  n = normalize(n + vec3(0, 1, 0) * cos(p.y * 62. + a) * .075 * (1. - inside * .4) * (1. - .45 * fired * glazed) + (rough - .5) * .07 * vec3(cos(a), 0, sin(a)));
+  n = normalize(n + vec3(0, 1, 0) * cos(p.y * 62. + a) * .075 * (1. - inside * .4) * (1. - .45 * fired * step(.5, coat[0].x + coat[1].x + coat[2].x)) + (rough - .5) * .07 * vec3(cos(a), 0, sin(a)));
+  // Carved lines are cut in, with a little raised clay beside them.
+  float cutIn = 0., ridge = 0.;
+  if (carved > .5 && inside < .5) {
+    float da = .008 / max(.3, length(p.xz)), dy = .008 / height, around_ = mark(a + da, y) - mark(a - da, y), up = mark(a, y + dy) - mark(a, y - dy);
+    cutIn = mark(a, y);
+    ridge = 4. * cutIn * (1. - cutIn) * step(cutIn, .5);
+    n = normalize(n + (vec3(-sin(a - turn), 0, cos(a - turn)) * around_ + vec3(0, 1, 0) * up) * 1.25);
+    shade *= 1. - .5 * cutIn;
+  }
   float sunny = max(0., dot(n, L)), edge = pow(1. - max(0., dot(n, -rd)), 4.);
   float grain = fbm(vec2(cos(a), sin(a)) * 4. + vec2(p.y * 26., p.y * 9.) + seed);
   vec3 c = mix(wetClay * (.8 + .4 * grain) * (.9 + .1 * groove), firedClay * (.84 + .32 * grain) * (.93 + .07 * groove), fired);
   float gloss = mix(.16, .015, fired);
 
   // Glaze runs down in drips, and pools in the grooves.
-  float lip = .22 + .1 * sin(a * 2. + seed) + .26 * around(a, 1., 2.2) - .16 * pow(around(a, 7., 5.), 3.);
-  float cover = glazed * max(inside, smoothstep(lip - .008, lip + .008, y));
-  float roll = glazed * (1. - inside) * smoothstep(.05, 0., abs(y - lip));
-  vec3 g = glaze * glaze * .55 + glaze * (.22 + .5 * grain); // deep colours stay deep
-  g = mix(g, thin, smoothstep(.3, 1., groove) * .10 * (1. - inside));
-  g = mix(g, glaze * .45, roll * .6);
-  g = mix(g, thin, smoothstep(.93, 1., y) * .75 * (1. - inside));
-  g = mix(g, g * .35, smoothstep(.80, .86, around(a, p.y * 42., 20.)) * .5);
-  vec3 chalk = mix(glaze, vec3(.8), .45) * .75; // before the fire, glaze is a dull powder
+  float cover = 0.;
+  vec3 g = vec3(0), light = vec3(0), powder = vec3(0);
+  for (int k = 0; k < 3; k++) {
+    if (coat[k].x < .5) continue;
+    float s = float(k) * 5.;
+    float lip = coat[k].y + .06 * sin(a * 2. + seed + s) + .24 * (around(a, 1. + s, 2.2) - .5) - .14 * pow(around(a, 7. + s, 5.), 3.);
+    float sharp = smoothstep(lip - .008, lip + .008, y), roll = (1. - inside) * smoothstep(.05, 0., abs(y - lip));
+    // Over another glaze it melts and runs down in streaks.
+    float soft = smoothstep(lip - .06, lip + .07, y + (around(a, y * .9 + s, 24.) - .5) * .30 * fired);
+    float on = mix(max(sharp, inside), mix(sharp, soft, fired), cover), meet = 4. * on * (1. - on) * cover;
+    vec3 c1 = glaze[k] * glaze[k] * .55 + glaze[k] * (.22 + .5 * grain); // deep colours stay deep
+    c1 = mix(c1, glaze[k] * .45, max(roll * (1. - cover) * .6, cutIn * .8));
+    g = mix(g, c1, on * mix(1., .9, cover));
+    light = mix(light, thin[k], on);
+    g = mix(g, light, meet * .3);
+    powder = mix(powder, glaze[k], on);
+    cover = max(cover, max(sharp, inside));
+  }
+  vec3 q = vec3(cos(a) * length(p.xz), p.y, sin(a) * length(p.xz)) + seed; // turns with the pot
+  if (gift > .5 && gift < 5.5 && cover > 0.) g = mix(g, surprise(g, light, q, a, y, gloss), smoothstep(.35, .6, fired));
+  g = mix(g, light, max(smoothstep(.3, 1., groove) * .10, ridge * .45) * (1. - inside));
+  g = mix(g, light, smoothstep(.93, 1., y) * .75 * (1. - inside));
+  if (cover > 0.) { // specks of iron
+    vec3 way, id;
+    float d = scatter(q * 15., way, id).x, wide = .26 * id.x * id.y;
+    g = mix(g, g * .3, smoothstep(wide, wide * .6, d) * .7);
+  }
+  vec3 chalk = mix(powder, vec3(.8), .45) * .75; // before the fire, glaze is a dull powder
+  c *= 1. - .45 * cutIn;
+  if (gift > 5.5) { // ash falls on the shoulders and runs from there
+    float ash = smoothstep(.1, .55, n.y + (fbm(vec2(cos(a), sin(a)) * 3. + p.y * 4.) - .5) * .9) + smoothstep(.55, .75, around(a, p.y * .8, 11.)) * smoothstep(.3, .9, y) * .8;
+    ash = clamp(ash, 0., 1.) * smoothstep(.35, .6, fired);
+    c = mix(mix(c, c * vec3(.62, .42, .34), .6 * smoothstep(.35, .6, fired)), vec3(.27, .27, .10) * (.6 + .8 * grain), ash * .85);
+    gloss = mix(gloss, .4, ash);
+  }
   c = mix(c, mix(chalk, g, fired), cover);
-  gloss = mix(gloss, mix(0., .42, fired), cover);
+  gloss = mix(gloss, mix(0., .42 + max(0., gloss - .1), fired), cover);
 
   vec3 sky = mix(vec3(.10, .08, .07), vec3(.17, .23, .24), n.y * .5 + .5);
   vec3 lit = c * (sky * 1.5 * shade + vec3(1.55, 1.38, 1.15) * sunny * sun + vec3(.35, .14, .06) * max(0., dot(n, normalize(vec3(.9, -.1, .3)))) * shade);

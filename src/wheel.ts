@@ -1,9 +1,13 @@
+import { Carver } from './carving';
+import { chance } from './gifts';
 import { clamp, ease, mix } from './math';
 import { copy, lump, noteOf, press, raise, RINGS, type Pot } from './pot';
 import { EYE, LENS, LOOK, type Renderer } from './renderer';
 import type { Sound } from './sound';
 
 export type State = 'wet' | 'firing' | 'fired';
+/** What a hand does to wet clay. */
+export type Task = 'shape' | 'carve' | 'glaze';
 const FIRING = 7; // seconds
 
 interface Spot {
@@ -15,12 +19,25 @@ interface Spot {
 export class Wheel {
   pot: Pot;
   state: State = 'wet';
+  task: Task = 'shape';
+  /** While carving, the wheel can turn under the tool or stand still for drawing. */
+  still = false;
+  /** The coat of glaze whose edge the hand moves. */
+  coat = 0;
+  readonly carver = new Carver();
+  onFull = () => {};
   /** Clay left on the wheel while another pot is being looked at. */
   waiting?: Pot;
   onChange = () => {};
   onFired = (_: Pot) => {};
   onShaped = () => {};
 
+  /** Where the last touch was, for a tool that stays put while the clay moves under it. */
+  private tip?: { x: number; y: number };
+  /** Turning a still pot by dragging beside it. */
+  private spinning = false;
+  /** The space bar holds the carving tool down. */
+  private keyDown = false;
   private hand?: Spot;
   private lip = false;
   private began = 0;
@@ -52,12 +69,23 @@ export class Wheel {
 
   private to(state: State) {
     this.state = state;
-    this.hand = undefined;
+    this.letGo();
     this.onChange();
   }
 
+  private letGo() {
+    this.hand = this.tip = undefined;
+    this.spinning = this.keyDown = false;
+    this.carver.lift();
+  }
+
+  setTask(task: Task) {
+    this.letGo();
+    this.task = task;
+  }
+
   fresh() {
-    this.pot = lump(this.pot.clay, this.pot.glaze);
+    this.pot = lump(this.pot.clay, this.pot.coats);
     this.waiting = undefined;
     void this.sound.play('thud', 0.7);
     this.to('wet');
@@ -66,6 +94,7 @@ export class Wheel {
   fire() {
     if (this.state !== 'wet') return;
     this.began = this.time;
+    this.pot.gift = chance(this.pot);
     this.pings = 0;
     this.to('firing');
   }
@@ -101,18 +130,51 @@ export class Wheel {
     this.canvas.height = Math.max(1, Math.round(this.height * scale));
   }
 
-  /** Where a touch meets the upright plane through the middle of the pot. */
-  private spot(e: PointerEvent): Spot {
-    const { left, top } = this.canvas.getBoundingClientRect();
+  /** The way a touch points into the scene. */
+  private ray({ x, y }: { x: number; y: number }) {
     const k = Math.min(this.height, this.width * 1.25);
-    const across = ((e.clientX - left) * 2 - this.width) / k;
-    const up = (this.height - (e.clientY - top) * 2) / k + this.shift;
+    const up = (this.height - y * 2) / k + this.shift;
     const [, fy, fz] = LOOK.map((v, i) => v - EYE[i]).map((v, _, f) => v / Math.hypot(...f));
-    const t = -EYE[2] / (fz * LENS + fy * up);
-    return { x: across * t, y: EYE[1] + (fy * LENS - fz * up) * t };
+    return { x: (x * 2 - this.width) / k, y: fy * LENS - fz * up, z: fz * LENS + fy * up };
   }
 
-  private touch(at: Spot) {
+  private point(e: PointerEvent) {
+    const { left, top } = this.canvas.getBoundingClientRect();
+    return { x: e.clientX - left, y: e.clientY - top };
+  }
+
+  /** Where a touch meets the upright plane through the middle of the pot. */
+  private spot(at: { x: number; y: number }): Spot {
+    const d = this.ray(at);
+    const t = -EYE[2] / d.z;
+    return { x: d.x * t, y: EYE[1] + d.y * t };
+  }
+
+  /** Where a touch lands on the pot's skin: how far up, and how far round from its right-hand side. */
+  private land(at: { x: number; y: number }): { up: number; round: number } | undefined {
+    const d = this.ray(at);
+    const { widths, height } = this.pot;
+    for (let t = (EYE[2] - 1.3) / -d.z; ; t += 0.004) {
+      const z = EYE[2] + d.z * t;
+      if (z < -0.2) return;
+      const x = d.x * t;
+      const up = (EYE[1] + d.y * t) / height;
+      if (up < 0 || up > 1) continue;
+      if (Math.hypot(x, z) < widths[Math.round(up * (RINGS - 1))]) return { up, round: Math.atan2(z, x) };
+    }
+  }
+
+  private carve(up: number, round: number) {
+    if (!this.carver.mark(this.pot, (round + this.turn) / (Math.PI * 2), up)) this.onFull();
+  }
+
+  private touch(point: { x: number; y: number }) {
+    const at = this.spot(point);
+    if (this.state === 'wet' && this.task !== 'shape') {
+      this.tip = point;
+      this.spinning = this.task === 'carve' && !this.land(point);
+      return;
+    }
     this.hand = at;
     this.lip = at.y > this.pot.height - 0.14;
     if (this.state !== 'fired') return;
@@ -121,8 +183,9 @@ export class Wheel {
   }
 
   private lift() {
-    if (this.hand && this.state === 'wet') this.onShaped();
-    this.hand = undefined;
+    const worked = (this.hand || this.tip) && this.state === 'wet';
+    this.letGo();
+    if (worked) this.onShaped();
   }
 
   private listen() {
@@ -130,10 +193,14 @@ export class Wheel {
     canvas.addEventListener('pointerdown', (e) => {
       this.sound.wake();
       canvas.setPointerCapture(e.pointerId);
-      this.touch(this.spot(e));
+      this.touch(this.point(e));
     });
     canvas.addEventListener('pointermove', (e) => {
-      if (this.hand) this.hand = this.spot(e);
+      const point = this.point(e);
+      if (this.hand) this.hand = this.spot(point);
+      if (!this.tip) return;
+      if (this.spinning) this.turn -= (point.x - this.tip.x) * 0.009;
+      this.tip = point;
     });
     canvas.addEventListener('pointerup', () => {
       this.sound.wake();
@@ -146,24 +213,43 @@ export class Wheel {
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
         if (this.state === 'fired' && !e.repeat) this.strike();
+        if (this.state === 'wet' && this.task === 'carve') this.keyDown = true;
         return;
       }
       const wet = this.state === 'wet';
       const { widths, height } = this.pot;
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        keyed.y = clamp(keyed.y + (e.key === 'ArrowUp' ? 0.08 : -0.08), 0, height);
+        const step = e.key === 'ArrowUp' ? 1 : -1;
         this.nudge = 1;
-      } else if (wet && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        if (wet && this.task === 'glaze') {
+          const coat = this.pot.coats[this.coat];
+          coat.edge = clamp(coat.edge + step * 0.03);
+          keyed.y = coat.edge * height;
+          this.onShaped();
+        } else keyed.y = clamp(keyed.y + step * (this.task === 'carve' ? 0.03 : 0.08), 0, height);
+      } else if (wet && this.task === 'carve' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        this.turn += e.key === 'ArrowRight' ? -0.06 : 0.06;
+        this.nudge = 1;
+      } else if (wet && this.task === 'shape' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         const width = widths[Math.round(clamp(keyed.y / height) * (RINGS - 1))];
         press(this.pot, width + (e.key === 'ArrowRight' ? 0.12 : -0.12), keyed.y, 0.08);
         this.nudge = 1;
         this.onShaped();
-      } else if (wet && ['+', '=', '-'].includes(e.key)) {
+      } else if (wet && this.task === 'shape' && ['+', '=', '-'].includes(e.key)) {
         raise(this.pot, height + (e.key === '-' ? -0.2 : 0.2), 0.08);
         this.onShaped();
       } else return;
       e.preventDefault();
     });
+    const release = () => {
+      if (!this.keyDown) return;
+      this.letGo();
+      this.onShaped();
+    };
+    canvas.addEventListener('keyup', (e) => {
+      if (e.key === ' ' || e.key === 'Enter') release();
+    });
+    canvas.addEventListener('blur', release);
   }
   private nudge = 0;
 
@@ -171,10 +257,12 @@ export class Wheel {
   get mark(): { x: number; y: number } | undefined {
     if (this.nudge < 0.02 || document.activeElement !== this.canvas) return;
     const { y } = this.keyed;
-    const x = this.pot.widths[Math.round(clamp(y / this.pot.height) * (RINGS - 1))];
+    const width = this.pot.widths[Math.round(clamp(y / this.pot.height) * (RINGS - 1))];
+    const front = this.state === 'wet' && this.task !== 'shape';
+    const x = front ? 0 : width;
     const [, fy, fz] = LOOK.map((v, i) => v - EYE[i]).map((v, _, f) => v / Math.hypot(...f));
     const dy = y - EYE[1];
-    const dz = -EYE[2];
+    const dz = (front ? width : 0) - EYE[2];
     const deep = dy * fy + dz * fz;
     const k = Math.min(this.height, this.width * 1.25);
     return { x: (this.width + ((x * LENS) / deep) * k) / 2, y: (this.height - (((dz * fy - dy * fz) * LENS) / deep - this.shift) * k) / 2 };
@@ -186,6 +274,18 @@ export class Wheel {
     if (this.state === 'wet' && this.hand) {
       if (this.lip) raise(pot, this.hand.y, dt);
       press(pot, this.hand.x, this.hand.y, dt);
+    }
+    if (this.state === 'wet' && this.tip) {
+      if (this.task === 'glaze') pot.coats[this.coat].edge = clamp(this.spot(this.tip).y / pot.height);
+      else if (!this.spinning) {
+        const at = this.land(this.tip);
+        if (at) this.carve(at.up, at.round);
+        else this.carver.lift();
+      }
+    }
+    if (this.keyDown) {
+      this.nudge = 1;
+      this.carve(this.keyed.y / pot.height, Math.PI / 2);
     }
     let heat = 0;
     let fired = this.state === 'fired' ? 1 : 0;
@@ -202,12 +302,17 @@ export class Wheel {
         this.onFired(this.pot);
       }
     }
-    const pace = this.state === 'wet' ? (this.calm.matches ? 0.8 : 4.2) : this.calm.matches ? 0 : 0.35;
+    const calm = this.calm.matches;
+    const wet = { shape: calm ? 0.8 : 4.2, carve: this.still ? 0 : calm ? 0.8 : 2, glaze: calm ? 0.2 : 0.6 }[this.task];
+    const pace = this.state === 'wet' ? wet : calm ? 0 : 0.35;
     this.speed += (pace - this.speed) * Math.min(1, dt * 1.6);
     this.turn = (this.turn + this.speed * dt) % (Math.PI * 2);
     this.ringing *= Math.exp(-dt * 2.6);
     this.nudge *= Math.exp(-dt * 0.8);
-    sound.level('wheel', this.state === 'wet' ? (this.hand ? 0.5 : 0.22) : 0, this.hand ? 0.94 : 1);
+    // The motor is quieter, and lower, when it turns slowly.
+    const pressing = this.hand || (this.tip && this.task === 'carve' && !this.spinning);
+    const running = Math.min(1, this.speed / 4.2);
+    sound.level('wheel', this.state === 'wet' ? running * (pressing ? 0.5 : 0.22) : 0, 0.7 + 0.3 * running - (pressing ? 0.05 : 0));
     sound.level('fire', heat * 1.5);
 
     // Draw fewer pixels when frames come slowly.
@@ -217,7 +322,7 @@ export class Wheel {
       this.slow = 0.016;
       this.fit();
     }
-    const ringing = this.calm.matches ? 0 : this.ringing;
+    const ringing = calm ? 0 : this.ringing;
     this.renderer.draw(this.pot, { turn: this.turn, fired, heat, ringing, time: this.time % 1000, shift: this.shift });
   }
 

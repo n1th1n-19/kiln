@@ -3,18 +3,24 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import './style.css';
 import { CLAYS, GLAZES } from './clays';
+import { foundSoFar, GIFTS } from './gifts';
 import { copy, lump, readPot, type Pot } from './pot';
 import { Renderer } from './renderer';
 import { describe, ROOM, Shelf } from './shelf';
 import { Sound } from './sound';
-import { Wheel } from './wheel';
+import { Wheel, type Task } from './wheel';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const hint = $('hint');
 const say = (text: string) => {
   if (hint.textContent !== text) hint.textContent = text;
 };
-const HOW = 'Press the spinning clay in, or pull it out. Drag the rim up to make it taller.';
+const HOW: Record<Task, string> = {
+  shape: 'Press the spinning clay in, or pull it out. Drag the rim up to make it taller.',
+  carve: 'Draw on the clay and the line is cut in.',
+  glaze: 'Pick a glaze, then drag its edge up or down the pot. Add a second coat and they run together.',
+};
+const TASKS = ['shape', 'carve', 'glaze'] as const;
 const WET = 'kiln-clay';
 
 const remembered = (): Pot | undefined => {
@@ -50,9 +56,9 @@ function start() {
   const canvas = $<HTMLCanvasElement>('wheel');
   const renderer = new Renderer(canvas);
   const sound = new Sound();
-  const wheel = new Wheel(canvas, renderer, sound, remembered() ?? lump(0, 2, true));
+  const wheel = new Wheel(canvas, renderer, sound, remembered() ?? lump(0, undefined, true));
   const shelf = new Shelf($('shelf'), renderer, sound);
-  const [fire, fresh, back, remove, undo, mute, mark] = ['fire', 'fresh', 'back', 'remove', 'undo', 'mute', 'mark'].map((id) => $<HTMLButtonElement>(id));
+  const [fire, fresh, freshWet, back, remove, undo, uncut, smooth, mute, mark] = ['fire', 'fresh', 'fresh-wet', 'back', 'remove', 'undo', 'uncut', 'smooth', 'mute', 'mark'].map((id) => $<HTMLButtonElement>(id));
   let removed: { pot: Pot; at: number } | undefined;
 
   const keepClay = () => {
@@ -70,42 +76,98 @@ function start() {
     keepClay();
   });
   const chooseGlaze = swatches($('glazes'), 'glaze', GLAZES, (i) => {
-    wheel.pot.glaze = i;
-    say(i ? `${GLAZES[i].name}. A glaze shows its real colour after the fire.` : 'Bare clay, with no glaze.');
+    wheel.pot.coats[wheel.coat].glaze = i;
+    say(i ? `${GLAZES[i].name}. It shows its real colour after the fire. Drag its edge on the pot.` : HOW.glaze);
     keepClay();
   });
+
+  /** Show the marks can be undone, or not. */
+  const carved = () => {
+    uncut.disabled = !wheel.carver.canUndo(wheel.pot);
+    smooth.disabled = !wheel.pot.marks.length;
+  };
+  const open = (task: Task) => {
+    wheel.setTask(task);
+    for (const name of TASKS) {
+      const tab = $(`tab-${name}`);
+      tab.setAttribute('aria-selected', String(name === task));
+      tab.tabIndex = name === task ? 0 : -1;
+      $(`panel-${name}`).hidden = name !== task;
+    }
+    if (wheel.state === 'wet') say(HOW[task]);
+  };
+  TASKS.forEach((task, i) => {
+    const tab = $(`tab-${task}`);
+    tab.addEventListener('click', () => open(task));
+    tab.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      const next = TASKS[(i + step + TASKS.length) % TASKS.length];
+      open(next);
+      $(`tab-${next}`).focus();
+    });
+  });
+  const picked = (name: string, then: (value: string) => void) => {
+    for (const input of document.querySelectorAll<HTMLInputElement>(`input[name="${name}"]`)) input.addEventListener('change', () => then(input.value));
+  };
+  picked('still', (value) => {
+    wheel.still = !!value;
+    say(value ? 'Draw on the pot. Drag beside it to turn it.' : 'Hold still for a ring. Move up and down for a wave.');
+  });
+  picked('repeat', (value) => (wheel.carver.repeat = Number(value)));
+  picked('coat', (value) => {
+    wheel.coat = Number(value);
+    chooseGlaze(wheel.pot.coats[wheel.coat].glaze);
+  });
+  uncut.addEventListener('click', () => {
+    wheel.carver.undo(wheel.pot);
+    wheel.onShaped();
+  });
+  smooth.addEventListener('click', () => {
+    wheel.carver.wipe(wheel.pot);
+    wheel.onShaped();
+    say('Smooth again. Undo brings the lines back.');
+  });
+  wheel.onFull = () => say('This pot has no room for more lines. Undo some to carve again.');
 
   const show = () => {
     const { state, waiting, pot } = wheel;
     document.body.dataset.state = state;
-    for (const set of [$<HTMLFieldSetElement>('clay-set'), $<HTMLFieldSetElement>('glaze-set')]) {
-      set.disabled = state === 'firing';
-      set.hidden = state === 'fired';
+    $('making').hidden = state === 'fired';
+    $('looking').hidden = state !== 'fired';
+    $<HTMLFieldSetElement>('panels').disabled = state === 'firing';
+    if (state !== 'fired') {
+      chooseClay(pot.clay);
+      chooseGlaze(pot.coats[wheel.coat].glaze);
+      carved();
     }
-    chooseClay(pot.clay);
-    chooseGlaze(pot.glaze);
-    fire.hidden = state === 'fired';
+    $('found').textContent = `${foundSoFar()} of its ${GIFTS.length} surprises`;
     fire.disabled = state === 'firing';
     fire.textContent = state === 'firing' ? 'Firing' : 'Fire it';
-    fresh.hidden = state === 'firing' || !!waiting;
+    fresh.hidden = !!waiting;
     back.hidden = !waiting;
     remove.hidden = state !== 'fired' || !shelf.pots.includes(pot);
     undo.hidden = !removed;
     $('empty').hidden = shelf.pots.length > 0;
-    if (state === 'wet') say(HOW);
+    if (state === 'wet') say(HOW[wheel.task]);
     if (state === 'firing') say('In the kiln, at 1,200 degrees.');
     shelf.mark(state === 'fired' ? pot : undefined);
     keepClay();
   };
   wheel.onChange = show;
-  wheel.onShaped = keepClay;
+  wheel.onShaped = () => {
+    keepClay();
+    carved();
+  };
   wheel.onFired = (pot) => {
     removed = undefined;
     const full = shelf.pots.length >= ROOM;
     const kept = !full && shelf.add(pot);
     show();
+    const gift = pot.gift ? GIFTS[pot.gift - 1] : undefined;
     if (full) say(`Your shelf is full, with ${ROOM} pots. Take one off to keep the next.`);
-    else say(kept ? `${describe(pot)}. Tap it, or play the pots on your shelf.` : 'This browser will not save your pots, so they go when you close the page.');
+    else if (!kept) say('This browser will not save your pots, so they go when you close the page.');
+    else say(gift ? `A surprise! ${gift.said} You have found ${foundSoFar()} of ${GIFTS.length}.` : `${describe(pot)}. Tap it, or play the pots on your shelf.`);
   };
   shelf.onPick = (pot) => {
     removed = undefined;
@@ -117,11 +179,13 @@ function start() {
     sound.wake();
     wheel.fire();
   });
-  fresh.addEventListener('click', () => {
-    sound.wake();
-    removed = undefined;
-    wheel.fresh();
-  });
+  for (const button of [fresh, freshWet])
+    button.addEventListener('click', () => {
+      sound.wake();
+      removed = undefined;
+      open('shape');
+      wheel.fresh();
+    });
   back.addEventListener('click', () => {
     removed = undefined;
     wheel.goBack();
@@ -148,6 +212,7 @@ function start() {
     mute.setAttribute('aria-pressed', String(!sound.muted));
   });
 
+  open('shape');
   show();
   void sound.prepare();
   let last = performance.now();
