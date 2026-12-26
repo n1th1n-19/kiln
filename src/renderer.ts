@@ -22,7 +22,7 @@ export interface Mood {
   time: number;
   shift: number;
 }
-const STILL: Mood = { turn: 0.6, fired: 1, heat: 0, ringing: 0, time: 0, shift: 0 };
+export const STILL: Mood = { turn: 0.6, fired: 1, heat: 0, ringing: 0, time: 0, shift: 0 };
 
 export class Renderer {
   private readonly gl: WebGL2RenderingContext;
@@ -69,7 +69,7 @@ export class Renderer {
     else gl.uniform3f(at, v[0], v[1], v[2]);
   }
 
-  private paint(pot: Pot, mood: Mood, width: number, height: number, portrait: boolean) {
+  private paint(pot: Pot, mood: Mood, width: number, height: number, portrait: boolean, zoom = 1) {
     const { gl } = this;
     const clay = CLAYS[pot.clay];
     if (pot.marks.length) {
@@ -98,13 +98,32 @@ export class Renderer {
     this.set('portrait', portrait ? 1 : 0);
     this.set('eye', ...(portrait ? [0, 3.1, 9] : EYE));
     this.set('look', ...(portrait ? [0, 1.02, 0] : LOOK));
-    this.set('lens', portrait ? 7.1 : LENS);
+    this.set('lens', portrait ? 7.1 : LENS * zoom);
     for (const [name, v] of Object.entries(mood)) this.set(name, v);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // A large picture is drawn in strips, so that no single one keeps the graphics chip busy for too long.
+    const strip = Math.ceil(1.5e6 / width);
+    if (height <= strip) return void gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.enable(gl.SCISSOR_TEST);
+    for (let y = 0; y < height; y += strip) {
+      gl.scissor(0, y, width, strip);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.flush();
+    }
+    gl.disable(gl.SCISSOR_TEST);
   }
 
-  draw(pot: Pot, mood: Mood) {
-    this.paint(pot, mood, this.canvas.width, this.canvas.height, false);
+  draw(pot: Pot, mood: Mood, zoom = 1) {
+    this.paint(pot, mood, this.canvas.width, this.canvas.height, false, zoom);
+  }
+
+  /** Wait until everything asked for is drawn. */
+  finish() {
+    this.gl.readPixels(0, 0, 1, 1, this.gl.RGBA, this.gl.UNSIGNED_BYTE, new Uint8Array(4));
+  }
+
+  /** Give the graphics memory back. */
+  release() {
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
   /** A small picture of a fired pot with nothing behind it. */

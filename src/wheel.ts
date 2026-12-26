@@ -268,7 +268,11 @@ export class Wheel {
     return { x: (this.width + ((x * LENS) / deep) * k) / 2, y: (this.height - (((dz * fy - dy * fz) * LENS) / deep - this.shift) * k) / 2 };
   }
 
+  /** Leaves the graphics chip to someone else, such as a video being made. */
+  resting = false;
+
   frame(dt: number) {
+    if (this.resting) return;
     const { pot, sound } = this;
     this.time += dt;
     if (this.state === 'wet' && this.hand) {

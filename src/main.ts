@@ -3,11 +3,14 @@ import '@fontsource/alegreya-sans/latin-500.css';
 import '@fontsource/alegreya-sans/latin-700.css';
 import './style.css';
 import { CLAYS, GLAZES } from './clays';
+import { film, picture as portrait } from './film';
 import { foundSoFar, GIFTS } from './gifts';
+import { packPot, packTune, unpack } from './pack';
 import { copy, lump, readPot, type Pot } from './pot';
 import { Renderer } from './renderer';
 import { describe, ROOM, Shelf } from './shelf';
 import { Sound } from './sound';
+import { Tape } from './tune';
 import { Wheel, type Task } from './wheel';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -22,6 +25,37 @@ const HOW: Record<Task, string> = {
 };
 const TASKS = ['shape', 'carve', 'glaze'] as const;
 const WET = 'kiln-clay';
+/** Some chat apps cut links that are longer than this. */
+const LONGEST_LINK = 12_000;
+
+function saveFile(name: string, file: Blob) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(file);
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+/** Hand a link to the phone's share sheet, or copy it. Returns what to tell the visitor. */
+async function sendLink(hash: string, title: string): Promise<string> {
+  const url = `${location.origin}${location.pathname}#${hash}`;
+  if (url.length > LONGEST_LINK) return 'There is too much carving here to fit in one link.';
+  if (matchMedia('(pointer: coarse)').matches && navigator.share) {
+    try {
+      await navigator.share({ title, url });
+      return 'Shared.';
+    } catch (error) {
+      if ((error as Error).name === 'AbortError') return 'Not shared.';
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    return 'Link copied. Paste it to a friend and they can ring it too.';
+  } catch {
+    history.replaceState(null, '', url);
+    return 'The link is in your address bar now. Copy it from there.';
+  }
+}
 
 const remembered = (): Pot | undefined => {
   try {
@@ -59,6 +93,11 @@ function start() {
   const wheel = new Wheel(canvas, renderer, sound, remembered() ?? lump(0, undefined, true));
   const shelf = new Shelf($('shelf'), renderer, sound);
   const [fire, fresh, freshWet, back, remove, undo, uncut, smooth, mute, mark] = ['fire', 'fresh', 'fresh-wet', 'back', 'remove', 'undo', 'uncut', 'smooth', 'mute', 'mark'].map((id) => $<HTMLButtonElement>(id));
+  const [keep, share, picture, video, record, play, send, home] = ['keep', 'share', 'picture', 'video', 'record', 'play', 'send', 'home'].map((id) => $<HTMLButtonElement>(id));
+  const tape = new Tape(sound);
+  /** The pot that came in a link. */
+  let guest: Pot | undefined;
+  let filming: AbortController | undefined;
   let removed: { pot: Pot; at: number } | undefined;
 
   const keepClay = () => {
@@ -130,6 +169,20 @@ function start() {
   });
   wheel.onFull = () => say('This pot has no room for more lines. Undo some to carve again.');
 
+  const showTape = () => {
+    $('tunes').hidden = wheel.state !== 'fired' || !shelf.shown.length;
+    record.textContent = tape.state === 'recording' ? 'Stop' : 'Record a tune';
+    play.textContent = tape.state === 'playing' ? 'Stop' : 'Play it';
+    record.classList.toggle('main', tape.state === 'recording');
+    record.hidden = tape.state === 'playing' || !!shelf.guests;
+    play.hidden = !tape.tune || tape.state === 'recording';
+    send.hidden = !tape.tune || !!shelf.guests || tape.state !== 'idle';
+    home.hidden = !shelf.guests || tape.state !== 'idle';
+  };
+  tape.onChange = showTape;
+  tape.onNote = (pot, wait) => shelf.hop(pot, wait);
+  tape.onFull = () => say('That is as long as a tune can be. It is kept.');
+
   const show = () => {
     const { state, waiting, pot } = wheel;
     document.body.dataset.state = state;
@@ -146,9 +199,14 @@ function start() {
     fire.textContent = state === 'firing' ? 'Firing' : 'Fire it';
     fresh.hidden = !!waiting;
     back.hidden = !waiting;
+    back.textContent = guest || shelf.guests ? 'Make one too' : 'Back to my clay';
+    keep.hidden = state !== 'fired' || !!removed || shelf.has(pot);
+    video.textContent = filming ? 'Stop the video' : 'Video';
+    for (const button of [fresh, back, keep, share, picture, remove, undo, record, play, send, home]) button.disabled = !!filming;
+    showTape();
     remove.hidden = state !== 'fired' || !shelf.pots.includes(pot);
     undo.hidden = !removed;
-    $('empty').hidden = shelf.pots.length > 0;
+    $('empty').hidden = shelf.shown.length > 0;
     if (state === 'wet') say(HOW[wheel.task]);
     if (state === 'firing') say('In the kiln, at 1,200 degrees.');
     shelf.mark(state === 'fired' ? pot : undefined);
@@ -170,9 +228,11 @@ function start() {
     else say(gift ? `A surprise! ${gift.said} You have found ${foundSoFar()} of ${GIFTS.length}.` : `${describe(pot)}. Tap it, or play the pots on your shelf.`);
   };
   shelf.onPick = (pot) => {
+    if (filming) return;
     removed = undefined;
-    wheel.show(pot);
-    if (wheel.state === 'fired') say(`${describe(pot)}.`);
+    if (pot !== guest) guest = undefined;
+    if (pot !== wheel.pot || wheel.state !== 'fired') wheel.show(pot);
+    if (wheel.state === 'fired' && tape.state !== 'recording') say(`${describe(pot)}.`);
   };
 
   fire.addEventListener('click', () => {
@@ -184,10 +244,12 @@ function start() {
       sound.wake();
       removed = undefined;
       open('shape');
+      goHome();
       wheel.fresh();
     });
   back.addEventListener('click', () => {
     removed = undefined;
+    goHome();
     wheel.goBack();
   });
   remove.addEventListener('click', () => {
@@ -206,6 +268,94 @@ function start() {
     say(`${describe(pot)}. Back on the shelf.`);
     remove.focus();
   });
+  keep.addEventListener('click', () => {
+    if (shelf.pots.length >= ROOM) return say(`Your shelf is full, with ${ROOM} pots. Take one off to keep this one.`);
+    const kept = shelf.add(wheel.pot);
+    show();
+    say(kept ? 'It stands on your shelf now.' : 'This browser will not save it, so it goes when you close the page.');
+  });
+  share.addEventListener('click', async () => say(await sendLink(`pot=${packPot(wheel.pot)}`, 'A pot from Kiln')));
+  send.addEventListener('click', async () => tape.tune && say(await sendLink(`tune=${packTune(tape.tune)}`, 'A tune played on pots')));
+  picture.addEventListener('click', async () => {
+    say('Making the picture.');
+    picture.disabled = true;
+    await new Promise((r) => setTimeout(r, 50)); // let the words show first
+    try {
+      saveFile('kiln-pot.jpg', await portrait(wheel.pot));
+      say('Picture saved.');
+    } catch {
+      say('This device could not make the picture.');
+    }
+    picture.disabled = false;
+  });
+  video.addEventListener('click', async () => {
+    if (filming) return filming.abort();
+    tape.stop();
+    filming = new AbortController();
+    wheel.resting = true;
+    show();
+    say('Making the video. Keep this page open.');
+    let told = 0;
+    try {
+      const { file, type } = await film(wheel.pot, sound, filming.signal, (part) => {
+        const tenths = Math.floor(part * 10);
+        if (tenths > told) say(`Making the video, ${(told = tenths) * 10}%. Keep this page open.`);
+      });
+      saveFile(`kiln-pot.${type}`, file);
+      say('Video saved. It turns once and loops.');
+    } catch (error) {
+      const stopped = filming.signal.aborted;
+      if (!stopped) console.warn(error);
+      say(stopped ? 'Stopped. No video was saved.' : 'This browser could not make the video. Picture may still work.');
+    }
+    filming = undefined;
+    wheel.resting = false;
+    show();
+    video.focus();
+  });
+  record.addEventListener('click', () => {
+    sound.wake();
+    if (tape.state !== 'recording') {
+      tape.record();
+      return say('Recording starts with your first note. Play your pots, then press Stop.');
+    }
+    tape.stop();
+    say(tape.tune ? 'Your tune is kept. Press Play it to hear it.' : 'Nothing was played.');
+  });
+  play.addEventListener('click', () => {
+    sound.wake();
+    if (tape.state === 'playing') tape.stop();
+    else tape.play();
+  });
+  /** Send the visiting pots away. */
+  const goHome = () => {
+    tape.stop();
+    tape.guest = shelf.guests = guest = undefined;
+    shelf.draw();
+  };
+  home.addEventListener('click', () => {
+    goHome();
+    if (shelf.pots.length) shelf.onPick(shelf.pots[0]);
+    else wheel.goBack();
+  });
+  /** Open what came in the link, if anything did. */
+  const receive = () => {
+    const parcel = unpack(location.hash);
+    if (!parcel || filming || wheel.state === 'firing') return;
+    history.replaceState(null, '', location.pathname + location.search);
+    if (parcel === 'damaged') return say('This link is damaged, so its pot could not be opened. Ask for it to be sent again.');
+    goHome();
+    removed = undefined;
+    if ('pot' in parcel) guest = parcel.pot;
+    else {
+      tape.guest = parcel.tune;
+      shelf.guests = parcel.tune.pots;
+      shelf.draw();
+    }
+    wheel.show('pot' in parcel ? parcel.pot : parcel.tune.pots[0]);
+    say(guest ? `Someone sent you this pot. Tap it to hear it ring. ${describe(guest)}.` : 'Someone sent you a tune, and the pots it was played on. Press Play it.');
+  };
+  addEventListener('hashchange', receive);
   mute.addEventListener('click', () => {
     sound.muted = !sound.muted;
     mute.textContent = sound.muted ? 'Sound off' : 'Sound on';
@@ -214,6 +364,7 @@ function start() {
 
   open('shape');
   show();
+  receive();
   void sound.prepare();
   let last = performance.now();
   const frame = (now: number) => {
@@ -226,7 +377,10 @@ function start() {
   };
   requestAnimationFrame(frame);
   // Leave no motor running in a hidden tab.
-  document.addEventListener('visibilitychange', () => sound.rest(document.hidden));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && tape.state === 'playing') tape.stop();
+    if (!filming) sound.rest(document.hidden);
+  });
 }
 
 try {

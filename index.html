@@ -34,9 +34,15 @@
             <p class="mt-3">
               Recordings, all CC0 on Freesound, by 3D_Blanco, leffrank, Vrymaa, Erbsland-Music, itinerantmonk108, GammaGool, HighWaistedPants, vasifer and nicotep.
             </p>
-            <p class="mt-3">Your pots stay in this browser. <a class="font-bold underline focus-visible:outline-3" href="https://github.com/n1th1n-19/kiln">Kiln is open source</a>.</p>
+            <p class="mt-3">Your pots stay in this browser. A link you share holds the whole pot or tune, and nothing is sent to a server. <a class="font-bold underline focus-visible:outline-3" href="https://github.com/n1th1n-19/kiln">Kiln is open source</a>.</p>
           </div>
         </details>
+      </div>
+      <div id="tunes" hidden class="absolute bottom-3 left-[max(1rem,3vw)] right-[max(1rem,3vw)] flex flex-wrap gap-2 [&>button]:bg-iron">
+        <button id="record" type="button" class="action">Record a tune</button>
+        <button id="play" type="button" class="action">Play it</button>
+        <button id="send" type="button" class="action">Share the tune</button>
+        <button id="home" type="button" class="action" hidden>Back to my shelf</button>
       </div>
       <noscript><p class="absolute bottom-4 left-4">Kiln needs JavaScript to turn the wheel.</p></noscript>
     </main>
@@ -81,6 +87,10 @@
       <div id="looking" class="flex flex-wrap gap-2 px-[max(1rem,3vw)] py-2 sm:py-3" hidden>
         <button id="back" type="button" class="action main" hidden>Back to my clay</button>
         <button id="fresh" type="button" class="action main">New clay</button>
+        <button id="keep" type="button" class="action" hidden>Keep it on my shelf</button>
+        <button id="share" type="button" class="action">Share</button>
+        <button id="picture" type="button" class="action">Picture</button>
+        <button id="video" type="button" class="action">Video</button>
         <button id="remove" type="button" class="action" hidden>Take off the shelf</button>
         <button id="undo" type="button" class="action" hidden>Put it back</button>
       </div>

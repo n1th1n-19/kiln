@@ -1,5 +1,6 @@
 import { CLAYS, GLAZES } from './clays';
 import { GIFTS } from './gifts';
+import { packPot } from './pack';
 import { noteOf, readPot, type Pot } from './pot';
 import type { Renderer } from './renderer';
 import type { Sound } from './sound';
@@ -19,6 +20,8 @@ export function describe(pot: Pot): string {
 /** The pots you have fired. They stand on a plank and ring when touched. */
 export class Shelf {
   readonly pots: Pot[] = [];
+  /** Pots that came with a tune. While they visit, they stand here instead of yours. */
+  guests?: Pot[];
   onPick = (_: Pot) => {};
   private readonly list: HTMLElement;
   private readonly renderer: Renderer;
@@ -57,18 +60,37 @@ export class Shelf {
     this.draw();
   }
 
+  get shown(): readonly Pot[] {
+    return this.guests ?? this.pots;
+  }
+
   private potAt(target: EventTarget | null) {
     const button = (target as Element | null)?.closest?.<HTMLElement>('[data-pot]');
-    return button ? this.pots[Number(button.dataset.pot)] : undefined;
+    return button ? this.shown[Number(button.dataset.pot)] : undefined;
   }
 
   private ring(pot: Pot) {
     this.last = pot;
-    const i = this.pots.indexOf(pot);
-    this.sound.ring(pot, 0.7, this.pots.length > 1 ? (i / (this.pots.length - 1)) * 1.2 - 0.6 : 0);
+    const i = this.shown.indexOf(pot);
+    this.sound.ring(pot, 0.7, this.shown.length > 1 ? (i / (this.shown.length - 1)) * 1.2 - 0.6 : 0);
+    this.rock(i);
+  }
+
+  /** Rock the pot that looks just like this one, if it is here. */
+  hop(pot: Pot, delay: number) {
+    const like = packPot(pot);
+    this.rock(this.shown.findIndex((p) => packPot(p) === like), delay);
+  }
+
+  has(pot: Pot) {
+    const like = packPot(pot);
+    return this.pots.some((p) => packPot(p) === like);
+  }
+
+  private rock(i: number, delay = 0) {
     const picture = this.list.children[i]?.querySelector('canvas');
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      picture?.animate([{ rotate: '0deg' }, { rotate: '-3deg' }, { rotate: '2.4deg' }, { rotate: '-1.2deg' }, { rotate: '0deg' }], 420);
+      picture?.animate([{ rotate: '0deg' }, { rotate: '-3deg' }, { rotate: '2.4deg' }, { rotate: '-1.2deg' }, { rotate: '0deg' }], { duration: 420, delay });
   }
 
   /** False when the browser would not keep it. */
@@ -97,12 +119,12 @@ export class Shelf {
 
   /** Point out the pot that is on the wheel. */
   mark(pot?: Pot) {
-    [...this.list.children].forEach((item, i) => item.firstElementChild!.toggleAttribute('aria-current', this.pots[i] === pot));
+    [...this.list.children].forEach((item, i) => item.firstElementChild!.toggleAttribute('aria-current', this.shown[i] === pot));
   }
 
   draw() {
     this.list.replaceChildren(
-      ...this.pots.map((pot, i) => {
+      ...this.shown.map((pot, i) => {
         let picture = this.pictures.get(pot);
         if (!picture) this.pictures.set(pot, (picture = this.renderer.portrait(pot)));
         const button = document.createElement('button');

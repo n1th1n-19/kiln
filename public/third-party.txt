@@ -3,4 +3,20 @@ Kiln uses these fonts, under the SIL Open Font License 1.1 (https://openfontlice
 Caprasimo, Copyright 2022 The Caprasimo Project Authors
 Alegreya Sans, Copyright 2013 The Alegreya Sans Project Authors
 
+Kiln makes videos with two libraries. They are loaded only when you press Video.
+
+Mediabunny 1.66.8, by Vanilagy and contributors
+  Licence: Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
+  Source:  https://github.com/Vanilagy/mediabunny
+
+@mediabunny/aac-encoder 1.66.8, loaded only if your browser cannot make AAC sound
+  Licence: Mozilla Public License 2.0
+  Source:  https://github.com/Vanilagy/mediabunny/tree/main/packages/aac-encoder
+  It contains FFmpeg's libavcodec and libavutil, unmodified, at commit
+  60a2818f76dcd1fee3155b1791304af104a0fc1b.
+  Licence: GNU Lesser General Public License 2.1 or later,
+           https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+  Source:  https://github.com/FFmpeg/FFmpeg/tree/60a2818f76dcd1fee3155b1791304af104a0fc1b
+  To rebuild it with your own FFmpeg, follow that package's README.
+
 The recordings are in the public domain (CC0). Their makers are listed in src/recordings/LICENSE.md.

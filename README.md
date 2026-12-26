@@ -12,6 +12,9 @@ Throw a pot on a spinning wheel, glaze it, fire it, and ring it.
 - **Glaze it.** Seven glazes in up to three coats. Drag the edge of each one, and they run together in the fire.
 - **Fire it.** The real colours show only afterwards. Now and then the kiln does something nobody chose. There are six surprises to find.
 - **Ring it.** Big pots ring low and small ones ring high. Your pots stand on a shelf that you can play.
+- **Play a tune.** Record it on your pots and hear it back.
+- **Send it.** A link holds the whole pot, or the tune with its pots. It works without a server.
+- **Keep it.** Save a large picture, or a video of the pot turning once as it rings.
 
 Every sound is a recording of something real: struck pots, a potter's wheel, and a wood-fired anagama kiln. They are all in the public domain. See [the list](src/recordings/LICENSE.md).
 
@@ -26,7 +29,7 @@ pnpm install
 pnpm dev
 ```
 
-`pnpm build` checks the types and builds the site into `dist`. `pnpm test` tests that build in a real browser, using [agent-browser](https://github.com/vercel-labs/agent-browser).
+`pnpm build` checks the types and builds the site into `dist`. `pnpm test` tests that build in a real browser, using [agent-browser](https://github.com/vercel-labs/agent-browser). If your computer has a graphics chip, `GPU=1 pnpm test` is much faster.
 
 ## How it works
 
@@ -40,8 +43,11 @@ pnpm dev
 | `src/wheel.ts` | Hands, keyboard, firing and ringing |
 | `src/shelf.ts` | Keeps your pots and lets you play them |
 | `src/sound.ts` | Plays the recordings |
+| `src/tune.ts` | Records a tune and plays it back |
+| `src/pack.ts` | Packs a pot or a tune into a link, and checks what comes out of one |
+| `src/film.ts` | Makes the picture and the video |
 | `src/clays.ts` | The clays and glazes |
 
 ## Licence
 
-[MIT](LICENSE) for the code, CC0 for the recordings. The fonts have [their own licence](public/third-party.txt). To help, see [CONTRIBUTING.md](CONTRIBUTING.md).
+[MIT](LICENSE) for the code, CC0 for the recordings. The fonts and the video libraries have [their own licences](public/third-party.txt). To help, see [CONTRIBUTING.md](CONTRIBUTING.md).

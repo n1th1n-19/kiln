@@ -6,6 +6,24 @@ const FILES = import.meta.glob<string>('./recordings/*.mp3', { eager: true, quer
 const TURN = { wheel: 5, fire: 14 };
 type Loop = keyof typeof TURN;
 
+/** Lead a sound to the listener through a small bare room, made of fading noise. */
+function furnish(at: BaseAudioContext, from: AudioNode) {
+  const limit = new DynamicsCompressorNode(at, { threshold: -12, ratio: 6 });
+  const length = Math.round(at.sampleRate * 1.3);
+  const buffer = at.createBuffer(2, length, at.sampleRate);
+  for (const side of [0, 1]) buffer.getChannelData(side).forEach((_, i, d) => (d[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4));
+  from.connect(limit).connect(at.destination);
+  from.connect(new ConvolverNode(at, { buffer })).connect(new GainNode(at, { gain: 0.16 })).connect(limit);
+}
+
+/** The recording of a pot, and how much faster or slower to play it. */
+function voice(pot: Pot) {
+  const clay = CLAYS[pot.clay];
+  const note = noteOf(pot);
+  const near = clay.hits.reduce((a, b) => (Math.abs(b - note) < Math.abs(a - note) ? b : a));
+  return { name: `${clay.name.toLowerCase()}-${near}`, rate: 2 ** ((note - near) / 12) };
+}
+
 /** Plays the recordings. Browsers allow sound only after a touch, so wake() is called from one. */
 export class Sound {
   private at?: AudioContext;
@@ -13,6 +31,8 @@ export class Sound {
   private readonly clips = new Map<string, Promise<AudioBuffer>>();
   private readonly loops = new Map<Loop, { gain: GainNode; source: AudioBufferSourceNode }>();
   private quiet = false;
+  /** Hears every pot that is struck. */
+  onRing = (_: Pot) => {};
 
   get muted() {
     return this.quiet;
@@ -35,16 +55,7 @@ export class Sound {
     }
     const at = (this.at = new AudioContext());
     this.out = new GainNode(at, { gain: this.quiet ? 0 : 1 });
-    const limit = new DynamicsCompressorNode(at, { threshold: -12, ratio: 6 });
-    // A small bare room, made of fading noise.
-    const room = new ConvolverNode(at);
-    const length = Math.round(at.sampleRate * 1.3);
-    const echo = at.createBuffer(2, length, at.sampleRate);
-    for (const side of [0, 1]) echo.getChannelData(side).forEach((_, i, d) => (d[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4));
-    room.buffer = echo;
-    const wet = new GainNode(at, { gain: 0.16 });
-    this.out.connect(limit).connect(at.destination);
-    this.out.connect(room).connect(wet).connect(limit);
+    furnish(at, this.out);
     for (const name of ['wheel', 'fire'] as const) void this.run(name);
   }
 
@@ -91,10 +102,24 @@ export class Sound {
   }
 
   /** Strike a pot. Its clay chooses the recording and its size the note. */
-  ring(pot: Pot, volume = 0.75, pan = 0) {
-    const clay = CLAYS[pot.clay];
-    const note = noteOf(pot);
-    const near = clay.hits.reduce((a, b) => (Math.abs(b - note) < Math.abs(a - note) ? b : a));
-    void this.play(`${clay.name.toLowerCase()}-${near}`, volume, { rate: 2 ** ((note - near) / 12), pan });
+  ring(pot: Pot, volume = 0.75, pan = 0, delay = 0) {
+    const { name, rate } = voice(pot);
+    void this.play(name, volume, { rate, pan, delay });
+    this.onRing(pot);
+  }
+
+  /** The sound for a video: one pot struck at each of `times`. */
+  async mix(pot: Pot, times: readonly number[], seconds: number): Promise<AudioBuffer> {
+    const at = new OfflineAudioContext(2, seconds * 48000, 48000);
+    const { name, rate } = voice(pot);
+    const buffer = await this.clip(name);
+    const out = new GainNode(at, { gain: 0.8 });
+    furnish(at, out);
+    for (const time of times) {
+      const source = new AudioBufferSourceNode(at, { buffer, playbackRate: rate });
+      source.connect(out);
+      source.start(time);
+    }
+    return at.startRendering();
   }
 }

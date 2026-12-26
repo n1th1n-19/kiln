@@ -90,6 +90,8 @@ const round = (v: number) => Math.round(v * 1000) / 1000;
 export const copy = (pot: Pot): Pot => ({
   ...pot,
   widths: pot.widths.map(round),
+  height: round(pot.height),
+  seed: round(pot.seed),
   coats: pot.coats.map((c) => ({ glaze: c.glaze, edge: round(c.edge) })),
   marks: pot.marks.map(({ repeat, at }) => ({ repeat, at: [...at] })),
 });
