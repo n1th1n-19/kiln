@@ -23,7 +23,7 @@ STRUCK = {
     "porcelain": [(848447, 1.94, 3.0, 820), (848447, 10.01, 3.0, 1939)],
 }
 # name: (recording, start, length)
-PLAIN = {"thud": (847272, 0.0, 0.9), "ping0": (855306, 0.55, 0.45), "ping1": (855306, 1.05, 0.45), "ping2": (855306, 2.55, 0.45)}
+PLAIN = {"thud": (847272, 0.0, 0.9), "break": (186363, 2.7, 1.6), "ping0": (855306, 0.55, 0.45), "ping1": (855306, 1.05, 0.45), "ping2": (855306, 2.55, 0.45)}
 # name: (recording, start, length of the loop, overlap that hides the join)
 LOOPS = {"wheel": (262251, 1.0, 5.0, 1.2), "fire": (761354, 30.0, 14.0, 2.0)}
 

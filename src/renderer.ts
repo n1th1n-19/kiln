@@ -1,6 +1,7 @@
 import { sheetOf, type Sheet } from './carving';
 import { CLAYS, GLAZES } from './clays';
-import { RINGS, type Pot } from './pot';
+import { piecesOf } from './cracks';
+import { inPieces, RINGS, type Pot } from './pot';
 import fragment from './pot.frag.glsl?raw';
 
 const VERTEX = `#version 300 es
@@ -21,7 +22,18 @@ export interface Mood {
   ringing: number;
   time: number;
   shift: number;
+  /** A broken pot, while hands are on it. */
+  mending?: Mending;
 }
+
+export interface Mending {
+  /** From 1, lying apart, to 0, pushed together. */
+  apart: number;
+  /** How far the gold has run from where it was poured. */
+  poured: number;
+  pour: Point;
+}
+const whole: Mending = { apart: 0, poured: 99, pour: [0, 0, 0] };
 export const STILL: Mood = { turn: 0.6, fired: 1, heat: 0, ringing: 0, time: 0, shift: 0 };
 
 export class Renderer {
@@ -99,7 +111,16 @@ export class Renderer {
     this.set('eye', ...(portrait ? [0, 3.1, 9] : EYE));
     this.set('look', ...(portrait ? [0, 1.02, 0] : LOOK));
     this.set('lens', portrait ? 7.1 : LENS * zoom);
-    for (const [name, v] of Object.entries(mood)) this.set(name, v);
+    const { mending = inPieces(pot) ? { ...whole, apart: 1, poured: 0 } : whole, ...rest } = mood;
+    for (const [name, v] of Object.entries(rest)) this.set(name, v);
+    this.set('broken', pot.crack ? 1 : 0);
+    if (pot.crack) {
+      gl.uniform4fv(this.place('shard'), piecesOf(pot));
+      this.set('apart', mending.apart);
+      this.set('poured', mending.poured);
+      this.set('pour', ...mending.pour);
+      this.set('spin', Math.cos(mood.turn), Math.sin(mood.turn));
+    }
     // A large picture is drawn in strips, so that no single one keeps the graphics chip busy for too long.
     const strip = Math.ceil(1.5e6 / width);
     if (height <= strip) return void gl.drawArrays(gl.TRIANGLES, 0, 3);

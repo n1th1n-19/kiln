@@ -11,6 +11,7 @@ Every file here was cut from a recording that its maker released into the public
 | `earthenware-90` | [Amphora - Hitting jar & wooden lid](https://freesound.org/s/770042/) | Vrymaa |
 | `ping*` | [Ceramic Taps](https://freesound.org/s/855306/) | GammaGool |
 | `thud` | [wet clay thud](https://freesound.org/s/847272/) | HighWaistedPants |
+| `break` | [pottery-dish-smash-4x-samples](https://freesound.org/s/186363/) | ragamuffin |
 | `wheel` | [ceramics_wheel](https://freesound.org/s/262251/) | vasifer |
 | `fire` | [Anagama Kiln Pottery Fire](https://freesound.org/s/761354/) | nicotep |
 

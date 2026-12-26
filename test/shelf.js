@@ -10,7 +10,7 @@
 
   // A ring that would come late is skipped on purpose, so let the recordings load first.
   const loaded = () => performance.getEntriesByType('resource').filter((r) => r.name.includes('.mp3')).length;
-  check('every recording loads before the first touch', await until(() => loaded() === 12, 20000), loaded());
+  check('every recording loads before the first touch', await until(() => loaded() === 13, 20000), loaded());
   await wait(500);
 
   check('damaged pots are left out, good ones kept', stands.length === 3, stands.length);

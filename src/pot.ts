@@ -36,6 +36,10 @@ export interface Pot {
   gift: number;
   /** Decides where the glaze runs. */
   seed: number;
+  /** Decides how it broke, see cracks.ts. 0 while it is whole. */
+  crack: number;
+  /** Its cracks are mended with gold. */
+  gold: boolean;
 }
 
 const ring = (i: number) => i / (RINGS - 1);
@@ -55,6 +59,8 @@ export function lump(clay = 0, coats = coatsFrom(2), vase = false): Pot {
     marks: [],
     gift: 0,
     seed: Math.random() * 40,
+    crack: 0,
+    gold: false,
   };
 }
 
@@ -86,6 +92,8 @@ export function noteOf({ widths, height }: Pot): number {
   return NOTES[clamp(Math.round(10 - 3 * Math.log2(room / 0.22)), 0, NOTES.length - 1)];
 }
 
+export const inPieces = (pot: Pot) => pot.crack > 0 && !pot.gold;
+
 const round = (v: number) => Math.round(v * 1000) / 1000;
 export const copy = (pot: Pot): Pot => ({
   ...pot,
@@ -99,7 +107,7 @@ export const copy = (pot: Pot): Pot => ({
 /** Read a pot that was saved earlier, or nothing if it is damaged. */
 export function readPot(from: unknown): Pot | undefined {
   if (typeof from !== 'object' || from === null) return;
-  const { widths, height, clay, coats, marks = [], gift = 0, seed, glaze } = from as Partial<Record<keyof Pot | 'glaze', unknown>>;
+  const { widths, height, clay, coats, marks = [], gift = 0, seed, crack = 0, gold = false, glaze } = from as Partial<Record<keyof Pot | 'glaze', unknown>>;
   const within = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && v >= lo && v <= hi;
   const place = (v: unknown, list: readonly unknown[]): v is number => within(v, 0, list.length - 1) && Number.isInteger(v);
   if (!Array.isArray(widths) || widths.length !== RINGS || !widths.every((r) => within(r, 0.1, 1.3))) return;
@@ -113,5 +121,6 @@ export function readPot(from: unknown): Pot | undefined {
     s.at.every((v, i) => Number.isInteger(v) && (i % 2 ? within(v, 0, UP) : within(v, -1e6, 1e6)));
   if (!Array.isArray(marks) || !marks.every(isStroke) || marks.reduce((n, s) => n + s.at.length, 0) > POINTS * 2) return;
   if (!within(gift, 0, GIFTS.length) || !Number.isInteger(gift)) return;
-  return { widths, height, clay, coats: dips, marks, gift, seed };
+  if (!within(crack, 0, 999) || !Number.isInteger(crack) || typeof gold !== 'boolean') return;
+  return { widths, height, clay, coats: dips, marks, gift, seed, crack, gold: gold && crack > 0 };
 }

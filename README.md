@@ -12,9 +12,11 @@ Throw a pot on a spinning wheel, glaze it, fire it, and ring it.
 - **Glaze it.** Seven glazes in up to three coats. Drag the edge of each one, and they run together in the fire.
 - **Fire it.** The real colours show only afterwards. Now and then the kiln does something nobody chose. There are six surprises to find.
 - **Ring it.** Big pots ring low and small ones ring high. Your pots stand on a shelf that you can play.
+- **Break it.** Then hold your finger on the pieces to push them together and fill the cracks with gold, as in kintsugi. A mended pot rings more softly.
+- **See the pot of the day.** Everyone gets the same one, and you can keep it.
 - **Play a tune.** Record it on your pots and hear it back.
 - **Send it.** A link holds the whole pot, or the tune with its pots. It works without a server.
-- **Keep it.** Save a large picture, or a video of the pot turning once as it rings.
+- **Keep it.** Save a large picture, a video of the pot turning once as it rings, or a file for a 3D printer.
 
 Every sound is a recording of something real: struck pots, a potter's wheel, and a wood-fired anagama kiln. They are all in the public domain. See [the list](src/recordings/LICENSE.md).
 
@@ -46,6 +48,9 @@ pnpm dev
 | `src/tune.ts` | Records a tune and plays it back |
 | `src/pack.ts` | Packs a pot or a tune into a link, and checks what comes out of one |
 | `src/film.ts` | Makes the picture and the video |
+| `src/cracks.ts` | Where a pot breaks |
+| `src/print.ts` | Makes the file for a 3D printer |
+| `src/today.ts` | The pot of the day |
 | `src/clays.ts` | The clays and glazes |
 
 ## Licence

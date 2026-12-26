@@ -1,7 +1,7 @@
 import { CLAYS, GLAZES } from './clays';
 import { GIFTS } from './gifts';
 import { packPot } from './pack';
-import { noteOf, readPot, type Pot } from './pot';
+import { inPieces, noteOf, readPot, type Pot } from './pot';
 import type { Renderer } from './renderer';
 import type { Sound } from './sound';
 
@@ -14,6 +14,8 @@ export function describe(pot: Pot): string {
   const glazes = pot.coats.filter((c) => c.glaze).map((c) => GLAZES[c.glaze].name.toLowerCase());
   const parts = [CLAYS[pot.clay].name, glazes.reverse().join(' over ') || 'no glaze'];
   if (pot.gift) parts.push(`with ${GIFTS[pot.gift - 1].name}`);
+  if (inPieces(pot)) return `${parts.join(', ')}, in pieces`;
+  if (pot.gold) parts.push('mended with gold');
   return `${parts.join(', ')}. Rings ${NAMES[noteOf(pot) % 12]}`;
 }
 
@@ -115,6 +117,14 @@ export class Shelf {
     this.save();
     this.draw();
     return at;
+  }
+
+  /** Take a new picture of a pot that looks different now. */
+  changed(pot: Pot) {
+    this.pictures.delete(pot);
+    if (!this.pots.includes(pot)) return;
+    this.save();
+    this.draw();
   }
 
   /** Point out the pot that is on the wheel. */

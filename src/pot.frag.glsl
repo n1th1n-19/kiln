@@ -8,6 +8,11 @@ uniform vec3 wetClay, firedClay, eye, look;
 uniform vec2 coat[3];
 uniform vec3 glaze[3], thin[3];
 uniform float lens;
+// A broken pot. Each shard: a point on the wall, and how far it slipped. See cracks.ts.
+uniform vec4 shard[12];
+uniform float broken, apart, poured;
+uniform vec3 pour; // where the gold began
+uniform vec2 spin; // cosine and sine of the turn
 out vec4 colour;
 
 const float LAST = 47.;
@@ -53,13 +58,29 @@ float widthAt(float y) {
 }
 float softMax(float a, float b, float k) { float h = max(k - abs(a - b), 0.) / k; return max(a, b) + h * h * k * .25; }
 
+vec3 onPot(vec3 p) { return vec3(p.x * spin.x - p.z * spin.y, p.y, p.x * spin.y + p.z * spin.x); }
+// How far a place on the pot is from the nearest crack, and which shard it is on.
+float toCrack(vec3 q, out int mine) {
+  q += .03 * sin(q.yzx * 6. + seed) + .011 * sin(q.zxy * 21.);
+  float near = 1e9, d = 1e9;
+  for (int i = 0; i < 12; i++) { vec3 v = q - shard[i].xyz; float l = dot(v, v); if (l < near) { near = l; mine = i; } }
+  for (int i = 0; i < 12; i++) if (i != mine) d = min(d, dot((shard[i].xyz + shard[mine].xyz) * .5 - q, normalize(shard[i].xyz - shard[mine].xyz)));
+  return d;
+}
+
 float pot(vec3 p) {
   float r = widthAt(p.y) + ringing * .012 * sin(atan(p.z, p.x) * 4.) * sin(time * 70.) * p.y / height;
   float outer = length(p.xz) - r;
+  float gap = -1.;
+  if (broken * apart > 0. && outer < .15) {
+    int mine;
+    gap = apart * .028 - toCrack(onPot(p), mine);
+    outer -= shard[mine].w * apart;
+  }
   float inner = outer + .085;
   float d = softMax(outer, -max(inner, .1 - p.y), .05);
   d = softMax(d, p.y - height, .055);
-  return max(d, -p.y) * .62;
+  return max(max(d, -p.y), gap) * .62;
 }
 float wheel(vec3 p) {
   vec2 q = vec2(length(p.xz) - 1.42, abs(p.y + .075) - .06);
@@ -195,6 +216,22 @@ vec3 potColour(vec3 p, vec3 n, vec3 rd, vec3 L, float a, float sun, float shade)
     float d = scatter(q * 15., way, id).x, wide = .26 * id.x * id.y;
     g = mix(g, g * .3, smoothstep(wide, wide * .6, d) * .7);
   }
+  // Cracks: raw clay on the broken faces, a dark line once they are pushed together, then gold.
+  float seam = 0., gilt = 0.;
+  vec3 rise = n;
+  if (broken > .5) {
+    int mine;
+    vec3 at = onPot(p);
+    float b = toCrack(at, mine), wide = .021 + .012 * noise(at.xy * 9. + at.z * 7.);
+    if (apart > 0. && b < apart * .028 + .012 && length(p.xz) < widthAt(p.y) + shard[mine].w * apart - .014) cover = 0.;
+    seam = smoothstep(.011, .004, b) * (1. - apart);
+    gilt = smoothstep(wide, wide - .006, b) * smoothstep(0., .05, poured - distance(at, pour) + .16 * noise(at.zy * 8.));
+    if (gilt > 0.) { // a bead of gold stands a little proud
+      vec3 e = vec3(.006, 0, 0), slope = vec3(toCrack(at + e, mine), toCrack(at + e.yxy, mine), toCrack(at + e.yyx, mine)) - b;
+      slope = vec3(slope.x * spin.x + slope.z * spin.y, slope.y, slope.z * spin.x - slope.x * spin.y) / .006;
+      rise = normalize(n - slope * .9 * smoothstep(0., wide, b));
+    }
+  }
   vec3 chalk = mix(powder, vec3(.8), .45) * .75; // before the fire, glaze is a dull powder
   c *= 1. - .45 * cutIn;
   if (gift > 5.5) { // ash falls on the shoulders and runs from there
@@ -209,6 +246,11 @@ vec3 potColour(vec3 p, vec3 n, vec3 rd, vec3 L, float a, float sun, float shade)
   vec3 sky = mix(vec3(.10, .08, .07), vec3(.17, .23, .24), n.y * .5 + .5);
   vec3 lit = c * (sky * 1.5 * shade + vec3(1.55, 1.38, 1.15) * sunny * sun + vec3(.35, .14, .06) * max(0., dot(n, normalize(vec3(.9, -.1, .3)))) * shade);
   lit += studio(reflect(rd, n)) * (gloss * .42 + edge * (.12 + gloss * .8)) * mix(shade, 1., .4) * mix(1., sun, .25);
+  lit *= 1. - .75 * seam;
+  if (gilt > 0.) {
+    vec3 metal = vec3(1., .66, .22), seen = studio(reflect(rd, rise));
+    lit = mix(lit, metal * (vec3(.20, .17, .13) * shade + .85 * max(0., dot(rise, L)) * sun + seen * 1.1) + pow(max(0., dot(reflect(rd, rise), L)), 24.) * sun * .8, gilt);
+  }
   if (inside > .5) lit *= mix(.28, 1., smoothstep(height - .75, height, p.y));
 
   // In the kiln it lights itself.

@@ -1,0 +1,67 @@
+(async () => {
+  const out = [];
+  const check = (what, ok, more = '') => out.push(`${ok ? 'PASS' : 'FAIL'} ${what}${ok ? '' : ` (${more})`}`);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const until = async (ok, ms) => { for (let i = 0; i < ms / 50 && !ok(); i++) await wait(50); return ok(); };
+  const $ = (id) => document.getElementById(id);
+  const seen = (id) => !!$(id).offsetParent;
+  const hint = () => $('hint').textContent;
+  const shelf = () => JSON.parse(localStorage.getItem('kiln-shelf'));
+  const first = () => document.querySelector('.stand');
+  const look = () => first().querySelector('canvas').toDataURL();
+  const wheel = $('wheel');
+  const finger = (type) => { const b = wheel.getBoundingClientRect(); wheel.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, pointerType: 'touch', clientX: b.x + b.width / 2, clientY: b.y + b.height * 0.55 })); };
+  wheel.setPointerCapture = () => {};
+  const rung = [];
+  const begin = AudioBufferSourceNode.prototype.start;
+  AudioBufferSourceNode.prototype.start = function (...a) { if (!this.loop) rung.push(this.buffer.duration); return begin.apply(this, a); };
+  await until(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('.mp3')).length === 13, 20000);
+  await wait(500);
+
+  first().click();
+  await wait(200);
+  const before = look();
+  $('smash').click();
+  await until(() => rung.some((s) => Math.abs(s - 1.6) < 0.1), 3000);
+  check('it breaks with a crash', rung.some((s) => Math.abs(s - 1.6) < 0.1), rung);
+  check('the pieces are kept', shelf()[0].crack > 0 && !shelf()[0].gold && look() !== before);
+  check('it says how to mend it', hint().includes('Hold your finger') && !seen('smash'), hint());
+  $('whole').click();
+  check('a break can be undone', shelf()[0].crack === 0 && look() === before);
+  $('smash').click();
+  const broken = look();
+  finger('pointerdown'); await wait(300); finger('pointerup');
+  await wait(400);
+  check('a short touch does not mend it', !shelf()[0].gold);
+  finger('pointerdown');
+  const mended = await until(() => shelf()[0].gold, 20000);
+  finger('pointerup');
+  check('holding a finger on it mends it with gold', mended && hint().startsWith('Mended') && look() !== broken, hint());
+  check('gold cannot be broken or undone', !seen('smash') && !seen('whole'));
+  check('it is described', first().getAttribute('aria-label').includes('mended with gold'), first().getAttribute('aria-label'));
+
+  document.querySelectorAll('.stand')[1].click();
+  $('smash').click();
+  const space = (type) => wheel.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true }));
+  wheel.focus();
+  space('keydown');
+  await until(() => shelf()[1].gold, 20000);
+  space('keyup');
+  check('the space bar mends too', shelf()[1].gold);
+
+  $('daily').click();
+  const day = hint();
+  check('there is a pot of the day', day.startsWith(`Pot of the day, ${new Date().getDate()} `) && seen('keep'), day);
+  $('keep').click();
+  const kept = JSON.stringify(shelf()[0]);
+  check('it can be kept', shelf().length === 4 && !seen('keep'));
+  $('daily').click();
+  check('it is the same all day', !seen('keep') && hint() === day);
+  if (!shelf()[0].crack) $('smash').click();
+  check('breaking it leaves your own alone', JSON.stringify(shelf()[0]) === kept);
+  $('save').open = true;
+  const menu = $('print').parentElement.getBoundingClientRect();
+  check('the save menu fits the page', menu.left >= 0 && menu.right <= innerWidth && menu.top >= 0, `${menu.left} ${menu.right}`);
+  check('nothing is wider than the page', document.documentElement.scrollWidth <= innerWidth);
+  return out.join('\n');
+})()

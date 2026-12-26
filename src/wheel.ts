@@ -1,8 +1,8 @@
 import { Carver } from './carving';
 import { chance } from './gifts';
 import { clamp, ease, mix } from './math';
-import { copy, lump, noteOf, press, raise, RINGS, type Pot } from './pot';
-import { EYE, LENS, LOOK, type Renderer } from './renderer';
+import { copy, inPieces, lump, noteOf, press, raise, RINGS, type Pot } from './pot';
+import { EYE, LENS, LOOK, type Mending, type Renderer } from './renderer';
 import type { Sound } from './sound';
 
 export type State = 'wet' | 'firing' | 'fired';
@@ -31,6 +31,11 @@ export class Wheel {
   onChange = () => {};
   onFired = (_: Pot) => {};
   onShaped = () => {};
+  onMended = (_: Pot) => {};
+
+  /** How far the mending of a broken pot has come. */
+  private mending: Mending = { apart: 1, poured: 0, pour: [0, 0, 0] };
+  private pouring = false;
 
   /** Where the last touch was, for a tool that stays put while the clay moves under it. */
   private tip?: { x: number; y: number };
@@ -75,7 +80,7 @@ export class Wheel {
 
   private letGo() {
     this.hand = this.tip = undefined;
-    this.spinning = this.keyDown = false;
+    this.spinning = this.keyDown = this.pouring = false;
     this.carver.lift();
   }
 
@@ -104,8 +109,42 @@ export class Wheel {
     if (this.state === 'firing') return;
     if (this.state === 'wet') this.waiting = this.pot;
     this.pot = pot;
+    this.mending = { apart: 1, poured: 0, pour: [0, 0, 0] };
     this.to('fired');
     this.strike(0);
+  }
+
+  /** Drop the pot. */
+  smash() {
+    if (this.state !== 'fired' || this.pot.crack) return;
+    this.pot.crack = 1 + Math.floor(Math.random() * 999);
+    this.mending = { apart: 0, poured: 0, pour: [0, 0, 0] };
+    this.ringing = 0;
+    void this.sound.play('break', 0.9);
+  }
+
+  /** Pour gold into the cracks for as long as this goes on. It starts at a point on the skin. */
+  private pourAt(up: number, round: number) {
+    this.pouring = true;
+    if (this.mending.poured) return;
+    const width = this.pot.widths[Math.round(clamp(up) * (RINGS - 1))];
+    const a = round + this.turn;
+    this.mending.pour = [Math.cos(a) * width, up * this.pot.height, Math.sin(a) * width];
+    void this.sound.play('ping0', 0.25, { rate: 0.8 });
+  }
+
+  private mend(dt: number) {
+    const { pot, mending } = this;
+    if (this.pouring && mending.apart > 0) {
+      mending.apart = Math.max(0, mending.apart - dt * 1.6);
+      if (!mending.apart) void this.sound.play('ping2', 0.3, { rate: 0.8 });
+    } else if (this.pouring) mending.poured += dt * 1.1;
+    else if (!mending.poured) mending.apart = Math.min(1, mending.apart + dt * 7); // let go too soon, and it falls open
+    if (mending.poured < Math.hypot(pot.height, 2 * Math.max(...pot.widths)) + 0.05) return;
+    pot.gold = true;
+    this.letGo();
+    this.strike();
+    this.onMended(pot);
   }
 
   goBack() {
@@ -179,7 +218,11 @@ export class Wheel {
     this.lip = at.y > this.pot.height - 0.14;
     if (this.state !== 'fired') return;
     const width = this.pot.widths[clamp(Math.round((at.y / this.pot.height) * (RINGS - 1)), 0, RINGS - 1)];
-    if (Math.abs(at.x) < width + 0.15 && at.y > -0.15 && at.y < this.pot.height + 0.25) this.strike();
+    if (Math.abs(at.x) < width + 0.15 && at.y > -0.15 && at.y < this.pot.height + 0.25) {
+      if (!inPieces(this.pot)) return this.strike();
+      const land = this.land(point);
+      this.pourAt(land?.up ?? clamp(at.y / this.pot.height), land?.round ?? Math.PI / 2);
+    }
   }
 
   private lift() {
@@ -212,7 +255,10 @@ export class Wheel {
       this.sound.wake();
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
-        if (this.state === 'fired' && !e.repeat) this.strike();
+        if (this.state === 'fired' && !e.repeat) {
+          if (inPieces(this.pot)) this.pourAt(clamp(this.keyed.y / this.pot.height), Math.PI / 2);
+          else this.strike();
+        }
         if (this.state === 'wet' && this.task === 'carve') this.keyDown = true;
         return;
       }
@@ -242,6 +288,7 @@ export class Wheel {
       e.preventDefault();
     });
     const release = () => {
+      if (this.pouring) this.letGo();
       if (!this.keyDown) return;
       this.letGo();
       this.onShaped();
@@ -291,6 +338,7 @@ export class Wheel {
       this.nudge = 1;
       this.carve(this.keyed.y / pot.height, Math.PI / 2);
     }
+    if (inPieces(this.pot)) this.mend(dt);
     let heat = 0;
     let fired = this.state === 'fired' ? 1 : 0;
     if (this.state === 'firing') {
@@ -327,7 +375,7 @@ export class Wheel {
       this.fit();
     }
     const ringing = calm ? 0 : this.ringing;
-    this.renderer.draw(this.pot, { turn: this.turn, fired, heat, ringing, time: this.time % 1000, shift: this.shift });
+    this.renderer.draw(this.pot, { turn: this.turn, fired, heat, ringing, time: this.time % 1000, shift: this.shift, mending: inPieces(this.pot) ? this.mending : undefined });
   }
 
   get note() {

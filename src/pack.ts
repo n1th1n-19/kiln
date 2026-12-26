@@ -3,7 +3,8 @@ import { readTune, type Tune } from './tune';
 
 // A pot or a tune, made small enough to travel inside a link. Numbers are kept as thousandths, and most as the
 // step from the one before, so that nearly all of them fit in one byte. Nothing is lost.
-const VERSION = 1;
+// Version 1 had no cracks.
+const VERSION = 2;
 
 class Writer {
   private readonly bytes: number[] = [];
@@ -65,9 +66,10 @@ function writePot(to: Writer, pot: Pot) {
     to.add(at.length / 2);
     at.forEach((n, i) => to.step(n - (at[i - 2] ?? 0)));
   }
+  to.add(pot.crack * 2 + Number(pot.gold));
 }
 
-function takePot(from: Reader): Pot {
+function takePot(from: Reader, version: number): Pot {
   let last = 0;
   const widths = from.list(200, () => (last += from.step()) / 1000);
   const [height, clay, gift, seed] = [from.next() / 1000, from.next(), from.next(), from.next() / 1000];
@@ -78,7 +80,8 @@ function takePot(from: Reader): Pot {
     from.list(2000, () => at.push(from.step() + (at.at(-2) ?? 0), from.step() + (at.at(-1) ?? 0)));
     return { repeat, at };
   });
-  const pot = readPot({ widths, height, clay, gift, seed, coats, marks });
+  const mend = version > 1 ? from.next() : 0;
+  const pot = readPot({ widths, height, clay, gift, seed, coats, marks, crack: Math.floor(mend / 2), gold: mend % 2 === 1 });
   if (!pot) throw new Error('This link is damaged');
   return pot;
 }
@@ -111,9 +114,10 @@ export function unpack(hash: string): Parcel | 'damaged' | undefined {
   if (!kind) return;
   try {
     const from = new Reader(text);
-    if (from.next() !== VERSION) return 'damaged';
-    if (kind === 'pot') return { pot: takePot(from) };
-    const pots = from.list(100, () => takePot(from));
+    const version = from.next();
+    if (version < 1 || version > VERSION) return 'damaged';
+    if (kind === 'pot') return { pot: takePot(from, version) };
+    const pots = from.list(100, () => takePot(from, version));
     let ms = 0;
     const tune = readTune({ pots, notes: from.list(5000, () => [(ms += from.next()), from.next()]) });
     return tune ? { tune } : 'damaged';

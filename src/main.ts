@@ -6,10 +6,12 @@ import { CLAYS, GLAZES } from './clays';
 import { film, picture as portrait } from './film';
 import { foundSoFar, GIFTS } from './gifts';
 import { packPot, packTune, unpack } from './pack';
-import { copy, lump, readPot, type Pot } from './pot';
+import { copy, inPieces, lump, readPot, type Pot } from './pot';
+import { printable } from './print';
 import { Renderer } from './renderer';
 import { describe, ROOM, Shelf } from './shelf';
 import { Sound } from './sound';
+import { potOf, today } from './today';
 import { Tape } from './tune';
 import { Wheel, type Task } from './wheel';
 
@@ -94,8 +96,10 @@ function start() {
   const shelf = new Shelf($('shelf'), renderer, sound);
   const [fire, fresh, freshWet, back, remove, undo, uncut, smooth, mute, mark] = ['fire', 'fresh', 'fresh-wet', 'back', 'remove', 'undo', 'uncut', 'smooth', 'mute', 'mark'].map((id) => $<HTMLButtonElement>(id));
   const [keep, share, picture, video, record, play, send, home] = ['keep', 'share', 'picture', 'video', 'record', 'play', 'send', 'home'].map((id) => $<HTMLButtonElement>(id));
+  const [halt, print, smash, whole, daily] = ['halt', 'print', 'smash', 'whole', 'daily'].map((id) => $<HTMLButtonElement>(id));
+  const save = $<HTMLDetailsElement>('save');
   const tape = new Tape(sound);
-  /** The pot that came in a link. */
+  /** A pot that is not yours yet: it came in a link, or it is the pot of the day. */
   let guest: Pot | undefined;
   let filming: AbortController | undefined;
   let removed: { pot: Pot; at: number } | undefined;
@@ -201,8 +205,13 @@ function start() {
     back.hidden = !waiting;
     back.textContent = guest || shelf.guests ? 'Make one too' : 'Back to my clay';
     keep.hidden = state !== 'fired' || !!removed || shelf.has(pot);
-    video.textContent = filming ? 'Stop the video' : 'Video';
-    for (const button of [fresh, back, keep, share, picture, remove, undo, record, play, send, home]) button.disabled = !!filming;
+    const able = state === 'fired' && !removed && !filming;
+    halt.hidden = !filming;
+    save.hidden = !!filming;
+    smash.hidden = !able || pot.crack > 0 || !!shelf.guests;
+    whole.hidden = !able || !inPieces(pot);
+    daily.disabled = state === 'firing' || !!filming;
+    for (const button of [fresh, back, keep, share, remove, undo, record, play, send, home]) button.disabled = !!filming;
     showTape();
     remove.hidden = state !== 'fired' || !shelf.pots.includes(pot);
     undo.hidden = !removed;
@@ -288,8 +297,43 @@ function start() {
     }
     picture.disabled = false;
   });
+  print.addEventListener('click', () => {
+    saveFile('kiln-pot.stl', printable(wheel.pot));
+    say('3D print file saved, in millimetres. It has the shape and the carving, but no colour.');
+  });
+  halt.addEventListener('click', () => filming?.abort());
+  // The menu closes when something is picked, or on a press elsewhere.
+  save.addEventListener('click', (e) => (e.target as Element).closest('button') && (save.open = false));
+  save.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || !save.open) return;
+    save.open = false;
+    save.querySelector('summary')!.focus();
+  });
+  addEventListener('pointerdown', (e) => {
+    if (!save.contains(e.target as Node)) save.open = false;
+  });
+
+  smash.addEventListener('click', () => {
+    sound.wake();
+    wheel.smash();
+    shelf.changed(wheel.pot);
+    show();
+    say('It broke. Hold your finger on the pot to push it together and pour gold into the cracks.');
+    whole.focus();
+  });
+  whole.addEventListener('click', () => {
+    wheel.pot.crack = 0;
+    shelf.changed(wheel.pot);
+    show();
+    say('As if nothing happened.');
+    smash.focus();
+  });
+  wheel.onMended = (pot) => {
+    shelf.changed(pot);
+    show();
+    say('Mended with gold. It rings more softly now, and nobody else has one like it.');
+  };
   video.addEventListener('click', async () => {
-    if (filming) return filming.abort();
     tape.stop();
     filming = new AbortController();
     wheel.resting = true;
@@ -311,7 +355,7 @@ function start() {
     filming = undefined;
     wheel.resting = false;
     show();
-    video.focus();
+    save.querySelector('summary')!.focus();
   });
   record.addEventListener('click', () => {
     sound.wake();
@@ -356,6 +400,14 @@ function start() {
     say(guest ? `Someone sent you this pot. Tap it to hear it ring. ${describe(guest)}.` : 'Someone sent you a tune, and the pots it was played on. Press Play it.');
   };
   addEventListener('hashchange', receive);
+  daily.addEventListener('click', () => {
+    sound.wake();
+    goHome();
+    removed = undefined;
+    guest = potOf(today());
+    wheel.show(guest);
+    say(`Pot of the day, ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}. Everyone gets the same one. ${describe(guest)}.`);
+  });
   mute.addEventListener('click', () => {
     sound.muted = !sound.muted;
     mute.textContent = sound.muted ? 'Sound off' : 'Sound on';

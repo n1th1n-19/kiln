@@ -12,7 +12,7 @@
   AudioBufferSourceNode.prototype.start = function (...a) { if (!this.loop && this.context instanceof AudioContext) rung.push({ at: performance.now() + Math.max(0, (a[0] ?? 0) - this.context.currentTime) * 1000, rate: this.playbackRate.value }); return begin.apply(this, a); };
   let link = '';
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => { link = t; } } });
-  await until(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('.mp3')).length === 12, 20000);
+  await until(() => performance.getEntriesByType('resource').filter((r) => r.name.includes('.mp3')).length === 13, 20000);
   await wait(500);
 
   // A tune.
@@ -71,6 +71,11 @@
   check('and plays', rung.length === from + 4, rung.length - from);
   $('home').click();
   check('your own shelf comes back', !seen('home') && JSON.parse(localStorage.getItem('kiln-shelf')).length === 3);
+  await open('pot=ATCYEQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0A8CArgXAwHKAgDYBAC0BgEGAgCQA7QBdw');
+  check('a pot link from the first version still opens', hint().startsWith('Someone sent you this pot') && hint().includes('Porcelain') && hint().includes('oil spots'), hint());
+  await open('tune=AQEwmBEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANAPAgK4FwMBygIA2AQAtAYBBgIAkAO0AXcBAAA');
+  check('and so does a tune', hint().startsWith('Someone sent you a tune') && stands().length === 1, hint());
+  $('home').click();
   const state = document.body.dataset.state;
   for (const bad of [potLink.split('#')[1].slice(0, -9), 'pot=', 'pot=%%%', 'tune=AQAA', 'pot=' + 'zzzz'.repeat(500)]) {
     await open(bad);

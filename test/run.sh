@@ -42,9 +42,10 @@ page carving 1000 700 carving.js 'localStorage.setItem("kiln-gifts", JSON.string
 page phone 360 740 shelf.js "$pots" & jobs+=($!)
 page links 1000 700 links.js "$pots" & jobs+=($!)
 page files 1000 700 files.js "$pots" & jobs+=($!)
+page mending 390 844 mending.js "$pots" & jobs+=($!)
 wait "${jobs[@]}"
 failed=0
-for part in throwing carving shelf phone links files; do
+for part in throwing carving shelf phone links files mending; do
   echo "== $part"
   cat "$out/$part"
   grep -q '^PASS' "$out/$part" && ! grep -q '^FAIL' "$out/$part" || failed=1
