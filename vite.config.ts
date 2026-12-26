@@ -5,6 +5,9 @@ const TITLE = 'Kiln: throw a pot, fire it, ring it';
 const DESCRIPTION =
   'Shape spinning clay with your finger, choose a glaze and fire it. Every pot rings its own note, with the sound of a real one.';
 
+/** Cloudflare Web Analytics counts visits without cookies. Only the real site has it, so copies of Kiln are not counted. */
+const COUNTED = { site: 'https://kiln.daystack.space/', token: 'e82c000f18a740aba4860ff66fd3ffe4' };
+
 /** Where the site is served: SITE_URL if set, otherwise the production domain that Vercel gives each build. */
 function siteAddress(mode: string): string | undefined {
   const env = loadEnv(mode, '.', ['SITE_URL', 'VERCEL_PROJECT_PRODUCTION_URL']);
@@ -43,6 +46,10 @@ function seo(address: string | undefined): Plugin {
         inLanguage: 'en',
         isAccessibleForFree: true,
       };
+      if (site === COUNTED.site) {
+        const attrs = { type: 'module', src: 'https://static.cloudflareinsights.com/beacon.min.js', 'data-cf-beacon': JSON.stringify({ token: COUNTED.token }) };
+        tags.push({ tag: 'script', attrs, injectTo: 'body' });
+      }
       return [
         ...tags,
         { tag: 'link', attrs: { rel: 'canonical', href: site }, injectTo: 'head' },

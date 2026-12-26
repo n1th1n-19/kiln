@@ -20,7 +20,7 @@ Throw a pot on a spinning wheel, glaze it, fire it, and ring it.
 
 Every sound is a recording of something real: struck pots, a potter's wheel, and a wood-fired anagama kiln. They are all in the public domain. See [the list](src/recordings/LICENSE.md).
 
-There are no accounts and no tracking. Your pots stay in your browser.
+There are no accounts. Your pots stay in your browser. The site at kiln.daystack.space counts visits with [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/), which uses no cookies and is not told about your pots. Your own copy of Kiln does not include it.
 
 ## Run it
 
